@@ -102,16 +102,32 @@ export async function POST(request: NextRequest) {
   // Convite do Clerk em vez de criar a conta com senha: só o dono do e-mail ativa o acesso. O Clerk
   // é compartilhado com o ExeQ, e uma conta criada aqui com senha conhecida valeria lá também.
   // A linha fica sem clerk_user_id; o webhook user.created (ou o 1º login) faz a ligação.
+  const inviteEmail = email.toLowerCase().trim()
+  const client = await clerkClient()
   try {
-    const client = await clerkClient()
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3002'
     await client.invitations.createInvitation({
-      emailAddress: email.toLowerCase().trim(),
+      emailAddress: inviteEmail,
       redirectUrl: `${appUrl}/signup`,
       notify: true,
     })
   } catch (clerkError: unknown) {
     console.error('[users/POST] Erro ao convidar usuário no Clerk:', clerkError)
+    // O Clerk recusa convite para e-mail que já tem conta na instância (ex.: usuário do ExeQ).
+    // A linha fica: no 1º login, getCurrentUser liga pelo e-mail principal verificado.
+    const existing = await client.users
+      .getUserList({ emailAddress: [inviteEmail], limit: 1 })
+      .catch(() => null)
+    if (existing && existing.data.length > 0) {
+      return NextResponse.json(
+        {
+          ...newUser,
+          invited: false,
+          message: 'Este e-mail já tem conta. O acesso é liberado no primeiro login com ele (e-mail verificado).',
+        },
+        { status: 201 }
+      )
+    }
     // Reverter insert no Supabase para manter consistência
     await supabase.from('smartzap_users').delete().eq('id', newUser.id)
     // Extrair mensagem do erro do Clerk
@@ -121,7 +137,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: msg }, { status: 422 })
   }
 
-  return NextResponse.json(newUser, { status: 201 })
+  return NextResponse.json({ ...newUser, invited: true }, { status: 201 })
 }
 
 export async function DELETE(request: NextRequest) {

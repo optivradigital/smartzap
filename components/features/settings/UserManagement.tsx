@@ -113,7 +113,7 @@ export function UserManagement() {
       })
       const data = await res.json()
       if (!res.ok) { toast.error(data.error || 'Erro ao criar usuário'); return }
-      toast.success('Convite enviado para ' + newEmail)
+      toast.success(data.message || 'Convite enviado para ' + newEmail)
       setNewEmail(''); setNewName(''); setNewRole('user')
       if (isSuperAdmin) setNewOrgId('')
       setShowForm(false)
