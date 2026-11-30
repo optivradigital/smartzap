@@ -102,9 +102,13 @@ export async function POST(request: NextRequest) {
   // Convite do Clerk em vez de criar a conta com senha: só o dono do e-mail ativa o acesso. O Clerk
   // é compartilhado com o ExeQ, e uma conta criada aqui com senha conhecida valeria lá também.
   // A linha fica sem clerk_user_id; o webhook user.created (ou o 1º login) faz a ligação.
-  const inviteEmail = email.toLowerCase().trim()
-  const client = await clerkClient()
+  const EMAIL_TAKEN = 'Este e-mail já tem conta no sistema de login. Não é possível cadastrá-lo por aqui.'
   try {
+    const client = await clerkClient()
+    const inviteEmail = email.toLowerCase().trim()
+    // Clerk compartilhado com o ExeQ: e-mail que já tem conta lá não vira usuário do SmartZap por aqui
+    const existing = await client.users.getUserList({ emailAddress: [inviteEmail], limit: 1 })
+    if (existing.data.length > 0) throw new Error(EMAIL_TAKEN)
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3002'
     await client.invitations.createInvitation({
       emailAddress: inviteEmail,
@@ -113,31 +117,17 @@ export async function POST(request: NextRequest) {
     })
   } catch (clerkError: unknown) {
     console.error('[users/POST] Erro ao convidar usuário no Clerk:', clerkError)
-    // O Clerk recusa convite para e-mail que já tem conta na instância (ex.: usuário do ExeQ).
-    // A linha fica: no 1º login, getCurrentUser liga pelo e-mail principal verificado.
-    const existing = await client.users
-      .getUserList({ emailAddress: [inviteEmail], limit: 1 })
-      .catch(() => null)
-    if (existing && existing.data.length > 0) {
-      return NextResponse.json(
-        {
-          ...newUser,
-          invited: false,
-          message: 'Este e-mail já tem conta. O acesso é liberado no primeiro login com ele (e-mail verificado).',
-        },
-        { status: 201 }
-      )
-    }
     // Reverter insert no Supabase para manter consistência
     await supabase.from('smartzap_users').delete().eq('id', newUser.id)
-    // Extrair mensagem do erro do Clerk
     const msg =
-      (clerkError as { errors?: { message?: string }[] })?.errors?.[0]?.message ||
-      'Erro ao criar usuário no sistema de autenticação'
+      clerkError instanceof Error && clerkError.message === EMAIL_TAKEN
+        ? EMAIL_TAKEN
+        : (clerkError as { errors?: { message?: string }[] })?.errors?.[0]?.message ||
+          'Erro ao criar usuário no sistema de autenticação'
     return NextResponse.json({ error: msg }, { status: 422 })
   }
 
-  return NextResponse.json({ ...newUser, invited: true }, { status: 201 })
+  return NextResponse.json(newUser, { status: 201 })
 }
 
 export async function DELETE(request: NextRequest) {

@@ -54,20 +54,16 @@ describe('POST /api/auth/users (convite)', () => {
   it('convite enviado: cria a linha na empresa do manager', async () => {
     const res = await post()
     expect(res.status).toBe(201)
-    expect((await res.json()).invited).toBe(true)
     expect(rows[0]).toMatchObject({ email: 'pessoa@forma.com', organization_id: 'org_a', password_hash: '' })
   })
 
-  it('e-mail já tem conta no Clerk (ex.: ExeQ): mantém a linha e avisa', async () => {
-    inviteError = { errors: [{ message: 'already exists' }] }
+  it('e-mail já tem conta no Clerk (ex.: ExeQ): recusa e apaga a linha', async () => {
     existingUsers = [{ id: 'user_exeq' }]
     const res = await post()
-    const body = await res.json()
-    expect(res.status).toBe(201)
-    expect(body.invited).toBe(false)
-    expect(body.message).toMatch(/primeiro login/)
-    expect(deleted).toHaveLength(0)
-    expect(rows).toHaveLength(1)
+    expect(res.status).toBe(422)
+    expect((await res.json()).error).toMatch(/já tem conta/)
+    expect(deleted).toEqual(['novo'])
+    expect(rows).toHaveLength(0)
   })
 
   it('outro erro do Clerk: reverte a linha', async () => {
