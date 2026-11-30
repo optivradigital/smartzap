@@ -35,6 +35,7 @@ interface ProviderConfig {
   chatwootApiTokenSaved?: boolean
   chatwootApiTokenPreview?: string
   chatwootInboxId?: string
+  chatwootBotToken?: string
 }
 
 interface ConnectionStatus {
@@ -46,6 +47,11 @@ interface ConnectionStatus {
   state?: string
   error?: string
   notConfigured?: boolean
+}
+
+// O token aparece depois de salvar a integração (gerado no GET de /api/whatsapp/provider)
+function chatwootBotPath(orgId: string | undefined, token?: string) {
+  return `/api/chatwoot-bot?orgId=${orgId}${token ? `&token=${token}` : ''}`
 }
 
 export function WhatsAppProviderSettings() {
@@ -556,12 +562,12 @@ export function WhatsAppProviderSettings() {
             <label className="block text-xs text-muted-foreground mb-1">URL do Agent Bot (configure no Chatwoot)</label>
             <div className="flex items-center gap-2">
               <code className="flex-1 bg-muted/20 border border-border rounded-lg px-3 py-2 text-xs text-indigo-400 break-all">
-                {typeof window !== 'undefined' ? window.location.origin : ''}/api/chatwoot-bot?orgId={user.organizationId}
+                {typeof window !== 'undefined' ? window.location.origin : ''}{chatwootBotPath(user.organizationId, config.chatwootBotToken)}
               </code>
               <button
                 type="button"
                 onClick={() => {
-                  const url = `${window.location.origin}/api/chatwoot-bot?orgId=${user.organizationId}`
+                  const url = `${window.location.origin}${chatwootBotPath(user.organizationId, config.chatwootBotToken)}`
                   navigator.clipboard.writeText(url)
                   toast.success('URL copiada!')
                 }}

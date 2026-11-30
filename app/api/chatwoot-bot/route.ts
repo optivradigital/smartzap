@@ -1,17 +1,20 @@
 /**
  * Chatwoot Agent Bot Webhook
- * POST /api/chatwoot-bot?orgId={orgId}
+ * POST /api/chatwoot-bot?orgId={orgId}&token={chatwootBotToken}
  *
  * Recebe eventos de mensagem do Chatwoot Agent Bot, chama o GPT Maker
  * e posta a resposta de volta via API do Chatwoot.
  *
  * Configurar no Chatwoot:
  *   Settings → Integrations → Agent Bots → Add new Agent Bot
- *   Bot URL: https://seudominio.com/api/chatwoot-bot?orgId={orgId}
+ *   Bot URL: a mostrada em Configurações → WhatsApp → Integração Chatwoot (inclui o token)
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { loadProviderConfig } from '@/lib/whatsapp-provider/factory'
+import { loadProviderConfig, updateProviderConfig } from '@/lib/whatsapp-provider/factory'
+import type { ProviderConfig } from '@/lib/whatsapp-provider/types'
+import { checkSharedSecret, envId, warnOnce } from '@/lib/webhook-auth'
+import { resolveGptMakerCreds } from '@/lib/gptmaker-credentials'
 import { redis } from '@/lib/redis'
 
 const HANDOFF_TTL_SECONDS = 8 * 60 * 60 // 8 hours
@@ -161,6 +164,27 @@ export async function POST(request: NextRequest) {
   // Always return 200 immediately to prevent Chatwoot from retrying
   const orgId = request.nextUrl.searchParams.get('orgId') || null
 
+  // A2: token por org na URL do bot (ativa sozinho na 1ª chamada com o token certo)
+  const orgConfig: ProviderConfig | null = orgId ? await loadProviderConfig(orgId).catch(() => null) : null
+  if (orgId && orgConfig) {
+    const result = checkSharedSecret(
+      orgConfig.chatwootBotToken,
+      request.nextUrl.searchParams.get('token'),
+      orgConfig.chatwootBotTokenActiveIn
+    )
+    if (result === 'reject') {
+      console.warn(`[seg][A2] chatwoot-bot recusado: token ausente/errado (org ${orgId})`)
+      return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 })
+    }
+    if (result === 'activate') {
+      await updateProviderConfig(orgId, { chatwootBotTokenActiveIn: [...(orgConfig.chatwootBotTokenActiveIn || []), envId()] })
+      console.log(`[seg][A2] token do chatwoot-bot ATIVADO para a org ${orgId} neste ambiente (${envId()})`)
+    }
+    if (result === 'transitional') {
+      warnOnce(`cw:${orgId}`, `[seg][A2] chatwoot-bot da org ${orgId} sem token ativo — aceitando (proteção INATIVA). Ver docs/seguranca-webhooks-ativacao.md`)
+    }
+  }
+
   let payload: ChatwootWebhookPayload
   try {
     payload = await request.json()
@@ -205,36 +229,15 @@ export async function POST(request: NextRequest) {
     || null
 
   // Load org config
-  let agentId: string | undefined
-  let gptToken: string | undefined
-  let chatwootUrl: string | undefined
-  let chatwootAccountId: string | undefined
-  let chatwootApiToken: string | undefined
-  let chatwootInboxId: string | undefined
-  let chatwootTeamId: string | undefined
-  let chatwootAssigneeId: string | undefined
-  let agentRouting: Record<string, string> | undefined
-
-  if (orgId) {
-    try {
-      const orgConfig = await loadProviderConfig(orgId)
-      if (orgConfig?.gptmakerAgentId) agentId = orgConfig.gptmakerAgentId
-      if (orgConfig?.gptmakerJwtToken) gptToken = orgConfig.gptmakerJwtToken
-      if (orgConfig?.chatwootUrl) chatwootUrl = orgConfig.chatwootUrl
-      if (orgConfig?.chatwootAccountId) chatwootAccountId = orgConfig.chatwootAccountId
-      if (orgConfig?.chatwootApiToken) chatwootApiToken = orgConfig.chatwootApiToken
-      if (orgConfig?.chatwootInboxId) chatwootInboxId = orgConfig.chatwootInboxId
-      if (orgConfig?.chatwootTeamId) chatwootTeamId = orgConfig.chatwootTeamId
-      if (orgConfig?.chatwootAssigneeId) chatwootAssigneeId = orgConfig.chatwootAssigneeId
-      if (orgConfig?.agentRouting) agentRouting = orgConfig.agentRouting
-    } catch {
-      // fall through to env
-    }
-  }
-
-  // Fall back to env vars
-  if (!agentId) agentId = process.env.GPTMAKER_AGENT_ID
-  if (!gptToken) gptToken = process.env.GPTMAKER_JWT_TOKEN
+  const chatwootUrl = orgConfig?.chatwootUrl
+  const chatwootAccountId = orgConfig?.chatwootAccountId
+  const chatwootApiToken = orgConfig?.chatwootApiToken
+  const chatwootInboxId = orgConfig?.chatwootInboxId
+  const chatwootTeamId = orgConfig?.chatwootTeamId
+  const chatwootAssigneeId = orgConfig?.chatwootAssigneeId
+  const agentRouting = orgConfig?.agentRouting
+  // Token global só nas condições de resolveGptMakerCreds (A3)
+  const { agentId, token: gptToken } = resolveGptMakerCreds(orgConfig, orgId)
 
   if (!agentId || !gptToken) {
     console.error('[ChatwootBot] GPT Maker credentials not configured for org', orgId)

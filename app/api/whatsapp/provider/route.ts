@@ -5,7 +5,8 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { saveProviderConfig, loadProviderConfig, isOrgScoped, findOrgByEvolutionInstance } from '@/lib/whatsapp-provider/factory'
+import { saveProviderConfig, loadProviderConfig, updateProviderConfig, isOrgScoped, isSharedEvolutionUrl, findOrgByEvolutionInstance } from '@/lib/whatsapp-provider/factory'
+import { newWebhookSecret } from '@/lib/webhook-auth'
 import { requireManager } from '@/lib/role-guard'
 import { getCurrentUser } from '@/lib/clerk-auth'
 import type { ProviderConfig } from '@/lib/whatsapp-provider/types'
@@ -17,6 +18,12 @@ export async function GET() {
   const user = await getCurrentUser()
   const orgId = user?.organizationId
   const config = await loadProviderConfig(orgId)
+
+  // Token da URL do Agent Bot do Chatwoot (achado A2): gerado aqui para a UI mostrar a URL nova
+  if (config?.chatwootUrl && !config.chatwootBotToken && isOrgScoped(orgId)) {
+    config.chatwootBotToken = newWebhookSecret()
+    await updateProviderConfig(orgId, { chatwootBotToken: config.chatwootBotToken })
+  }
 
   // If no Redis config, fall back to env vars for Evolution (server-configured deployments)
   const effectiveConfig: Partial<ProviderConfig> = config ?? {}
@@ -61,11 +68,12 @@ export async function GET() {
     chatwootApiTokenSaved: hasChatwootToken,
     chatwootApiTokenPreview: hasChatwootToken ? effectiveConfig.chatwootApiToken!.slice(0, 8) + '••••••' : '',
     chatwootInboxId: effectiveConfig.chatwootInboxId || '',
+    chatwootBotToken: effectiveConfig.chatwootBotToken || '',
   })
 }
 
 export async function POST(req: NextRequest) {
-  const { error } = await requireManager()
+  const { user: guardUser, error } = await requireManager()
   if (error) return error
 
   const user = await getCurrentUser()
@@ -89,6 +97,10 @@ export async function POST(req: NextRequest) {
       body.evolutionApiKey = existing?.evolutionApiKey || ''
       // Sem chave própria a factory usa EVOLUTION_API_KEY (infra compartilhada) — UI já mostra "chave salva"
       if (!body.evolutionApiKey && !process.env.EVOLUTION_API_KEY) return NextResponse.json({ error: 'evolutionApiKey é obrigatório' }, { status: 400 })
+    }
+    // C2: a chave global só serve para a Evolution compartilhada
+    if (!body.evolutionApiKey && !isSharedEvolutionUrl(body.evolutionUrl)) {
+      return NextResponse.json({ error: 'Para usar um servidor Evolution próprio, informe a API key dele.' }, { status: 400 })
     }
   }
 
@@ -120,6 +132,14 @@ export async function POST(req: NextRequest) {
     existingChannelId = existing?.gptmakerChannelId
   }
 
+  const existing = await loadProviderConfig(orgId)
+  // A3: sem token GPT Maker próprio, a org usa o token global (workspace da Optivra); só o
+  // super admin pode apontar essa org para outro agente.
+  if (!guardUser.isSuperAdmin && !body.gptmakerJwtToken && body.gptmakerAgentId &&
+      body.gptmakerAgentId !== existing?.gptmakerAgentId) {
+    return NextResponse.json({ error: 'Para trocar o Agent ID, informe o JWT Token do seu workspace GPT Maker.' }, { status: 400 })
+  }
+
   const configToSave: ProviderConfig = {
     type: body.type,
     phoneNumberId: body.phoneNumberId,
@@ -136,6 +156,12 @@ export async function POST(req: NextRequest) {
     chatwootAccountId: body.chatwootAccountId || '',
     chatwootApiToken: body.chatwootApiToken || '',
     chatwootInboxId: body.chatwootInboxId || '',
+    // Campos que a UI não envia: preservar (antes eram apagados a cada salvamento)
+    chatwootTeamId: existing?.chatwootTeamId,
+    chatwootAssigneeId: existing?.chatwootAssigneeId,
+    agentRouting: existing?.agentRouting,
+    chatwootBotToken: existing?.chatwootBotToken,
+    chatwootBotTokenActiveIn: existing?.chatwootBotTokenActiveIn,
   }
 
   await saveProviderConfig(configToSave, orgId)

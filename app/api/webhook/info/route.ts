@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { settingsDb } from '@/lib/supabase-db'
+import { requireManager } from '@/lib/role-guard'
 
 // Get or generate webhook verify token (stored in Supabase settings)
 async function getVerifyToken(): Promise<string> {
@@ -25,6 +26,10 @@ async function getVerifyToken(): Promise<string> {
 }
 
 export async function GET() {
+  // B1: a rota é pública no proxy (prefixo /api/webhook); exige sessão aqui
+  const { user, error } = await requireManager()
+  if (error) return error
+
   // Build webhook URL - prioritize Vercel Production URL
   let webhookUrl: string
 
@@ -38,8 +43,8 @@ export async function GET() {
     webhookUrl = 'http://localhost:3000/api/webhook'
   }
 
-  // Get token from Supabase or env
-  const webhookToken = await getVerifyToken()
+  // Verify token da Meta é global: só o super admin vê (o override de webhook usa o salvo)
+  const webhookToken = user.isSuperAdmin ? await getVerifyToken() : ''
 
   // Stats are now tracked in Supabase (campaign_contacts table)
   // No Redis stats anymore
