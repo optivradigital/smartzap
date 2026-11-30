@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
+import { requireAnyUser, requireSuperAdmin } from '@/lib/role-guard'
 
 export interface AccountAlert {
   id: string
@@ -17,6 +18,8 @@ export interface AccountAlert {
  * OPTIMIZED: Uses Supabase with caching
  */
 export async function GET() {
+  const { error: authError } = await requireAnyUser()
+  if (authError) return authError
   try {
     const { data, error } = await supabase
       .from('account_alerts')
@@ -44,7 +47,7 @@ export async function GET() {
 
     return NextResponse.json({ alerts }, {
       headers: {
-        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60'
+        'Cache-Control': 'private, max-age=30'
       }
     })
   } catch (error) {
@@ -57,7 +60,10 @@ export async function GET() {
  * POST /api/account/alerts
  * Create a new account alert (mainly for testing)
  */
+// Alertas não têm empresa: criar/dispensar muda o que todas veem, então só super admin
 export async function POST(request: Request) {
+  const { error: authError } = await requireSuperAdmin()
+  if (authError) return authError
   try {
     const { type, code, message, details } = await request.json()
 
@@ -100,6 +106,8 @@ export async function POST(request: Request) {
  * Dismiss an alert (mark as dismissed)
  */
 export async function DELETE(request: Request) {
+  const { error: authError } = await requireSuperAdmin()
+  if (authError) return authError
   try {
     const { searchParams } = new URL(request.url)
     const alertId = searchParams.get('id')

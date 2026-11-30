@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAnyUser } from '@/lib/role-guard'
 import { GenerateTemplateSchema, validateBody, formatZodErrors } from '@/lib/api-validation'
 import { generateText } from '@/lib/ai'
 
 export async function POST(request: NextRequest) {
+  const { error: authError } = await requireAnyUser()
+  if (authError) return authError
   try {
     const body = await request.json()
 

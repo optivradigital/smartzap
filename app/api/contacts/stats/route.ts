@@ -1,16 +1,19 @@
 import { NextResponse } from 'next/server'
 import { contactDb } from '@/lib/supabase-db'
+import { getRequestOrgId } from '@/lib/org-context'
 
 /**
  * GET /api/contacts/stats
  * Get contact statistics
  */
 export async function GET() {
+  const orgId = await getRequestOrgId()
+  if (!orgId) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
   try {
-    const stats = await contactDb.getStats()
+    const stats = await contactDb.getStats(orgId)
     return NextResponse.json(stats, {
       headers: {
-        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60'
+        'Cache-Control': 'private, max-age=30'
       }
     })
   } catch (error) {

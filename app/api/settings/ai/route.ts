@@ -73,7 +73,7 @@ async function validateApiKey(provider: string, apiKey: string): Promise<{ valid
 }
 
 export async function GET() {
-    const { error: authError } = await requireAnyUser()
+    const { error: authError, user } = await requireAnyUser()
     if (authError) return authError
 
     try {
@@ -108,7 +108,9 @@ export async function GET() {
         }
 
         // Get preview for each provider
-        const getPreview = (key: string) => key ? `${key.substring(0, 4)}...${key.substring(key.length - 4)}` : null
+        // As chaves são globais (da Optivra): prévia só para o super admin
+        const getPreview = (key: string) =>
+            user.isSuperAdmin && key ? `${key.substring(0, 4)}...${key.substring(key.length - 4)}` : null
 
         const providerPreviews = {
             google: getPreview(providerKeys.google),
