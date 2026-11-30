@@ -13,7 +13,7 @@ let incr: () => Promise<number>
 const expire = vi.fn(async () => 1)
 vi.mock('@/lib/redis', () => ({ redis: { incr: () => incr(), expire: () => expire() } }))
 
-import { isPublicIp, isPublicUrl, evolutionFetch } from '@/lib/whatsapp-provider/evolution-url'
+import { isPublicIp, isPublicUrl, evolutionFetch, publicFetch } from '@/lib/whatsapp-provider/evolution-url'
 import { aiRateLimit, AI_REQUESTS_PER_HOUR } from '@/lib/ai-rate-limit'
 
 const fetchMock = vi.fn(async () => new Response('compartilhada'))
@@ -59,6 +59,8 @@ describe('SSRF: Evolution própria', () => {
     }
     resolved = [{ address: '127.0.0.1', family: 4 }]
     await expect(evolutionFetch('http://rebind.test', 'http://rebind.test/x')).rejects.toThrow(/não permitido/)
+    // Chatwoot (chatwoot-bot) usa o mesmo caminho: nem a Evolution compartilhada interna passa
+    await expect(publicFetch('http://rebind.test/api/v1/accounts/1')).rejects.toThrow(/não permitido/)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

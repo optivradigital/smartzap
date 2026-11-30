@@ -12,6 +12,25 @@ import { requireManager } from '@/lib/role-guard'
 import { getCurrentUser } from '@/lib/clerk-auth'
 import type { ProviderConfig } from '@/lib/whatsapp-provider/types'
 
+/**
+ * true/false = a instância existe/não existe na Evolution compartilhada; null = não deu para saber.
+ * Usa o mesmo contrato que o app já usa para criar a instância (connectionState → 404 = não existe).
+ */
+async function sharedEvolutionInstanceExists(instance: string): Promise<boolean | null> {
+  const base = process.env.EVOLUTION_API_URL?.replace(/\/+$/, '')
+  if (!base || !process.env.EVOLUTION_API_KEY) return null
+  try {
+    const res = await fetch(`${base}/instance/connectionState/${encodeURIComponent(instance)}`, {
+      headers: { apikey: process.env.EVOLUTION_API_KEY },
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (res.status === 404) return false
+    return res.ok ? true : null
+  } catch {
+    return null
+  }
+}
+
 export async function GET() {
   const { error } = await requireManager()
   if (error) return error
@@ -111,6 +130,28 @@ export async function POST(req: NextRequest) {
     if (!isSharedEvolutionUrl(body.evolutionUrl) && !(await isPublicUrl(body.evolutionUrl))) {
       return NextResponse.json({ error: 'URL da Evolution inválida: use um endereço http(s) público (endereços internos não são aceitos).' }, { status: 400 })
     }
+    // Com a chave global, uma instância que já existe na Evolution compartilhada e não é desta org
+    // (ex.: usada só pelo Make) seria tomada por ela. Instância nova continua livre (é criada no QR);
+    // vincular uma existente fica com o super admin.
+    if (!body.evolutionApiKey && !guardUser.isSuperAdmin) {
+      const current = await loadProviderConfig(orgId)
+      const isOwn = current?.type === 'evolution' && current.evolutionInstance === body.evolutionInstance
+      if (!isOwn) {
+        const exists = await sharedEvolutionInstanceExists(body.evolutionInstance)
+        if (exists !== false) {
+          return NextResponse.json({
+            error: exists
+              ? 'Essa instância já existe no servidor. Escolha outro nome ou peça ao suporte para vinculá-la.'
+              : 'Não foi possível verificar a instância na Evolution. Tente de novo em instantes.',
+          }, { status: exists ? 409 : 503 })
+        }
+      }
+    }
+  }
+
+  // Chatwoot é chamado pelo servidor (chatwoot-bot): só endereço público, como a Evolution própria
+  if (body.chatwootUrl && !(await isPublicUrl(body.chatwootUrl))) {
+    return NextResponse.json({ error: 'URL do Chatwoot inválida: use um endereço http(s) público (endereços internos não são aceitos).' }, { status: 400 })
   }
 
   if (body.type === 'meta') {

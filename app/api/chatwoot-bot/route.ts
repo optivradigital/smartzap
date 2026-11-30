@@ -16,6 +16,8 @@ import type { ProviderConfig } from '@/lib/whatsapp-provider/types'
 import { checkSharedSecret, envId, warnOnce } from '@/lib/webhook-auth'
 import { resolveGptMakerCreds } from '@/lib/gptmaker-credentials'
 import { redis } from '@/lib/redis'
+// URL do Chatwoot é escolhida pela empresa: só endereço público, sem redirect (SSRF)
+import { publicFetch } from '@/lib/whatsapp-provider/evolution-url'
 
 const HANDOFF_TTL_SECONDS = 8 * 60 * 60 // 8 hours
 const ACTIVE_AGENT_TTL_SECONDS = 24 * 60 * 60 // 24 hours
@@ -79,7 +81,7 @@ async function assignToHuman(
   if (assigneeId) assignBody.assignee_id = Number(assigneeId)
 
   if (Object.keys(assignBody).length > 0) {
-    const assignRes = await fetch(
+    const assignRes = await publicFetch(
       `${base}/api/v1/accounts/${accountId}/conversations/${conversationId}/assignments`,
       { method: 'POST', headers, body: JSON.stringify(assignBody) }
     )
@@ -92,7 +94,7 @@ async function assignToHuman(
   }
 
   // 2. Update status to "open" so agents can see it
-  const statusRes = await fetch(
+  const statusRes = await publicFetch(
     `${base}/api/v1/accounts/${accountId}/conversations/${conversationId}`,
     { method: 'PATCH', headers, body: JSON.stringify({ status: 'open' }) }
   )
@@ -140,7 +142,7 @@ async function postToChatwoot(
   content: string
 ): Promise<void> {
   const url = `${chatwootUrl.replace(/\/$/, '')}/api/v1/accounts/${accountId}/conversations/${conversationId}/messages`
-  const res = await fetch(url, {
+  const res = await publicFetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
