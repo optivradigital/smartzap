@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCurrentUser } from '@/lib/clerk-auth'
+import { requireAnyUser } from '@/lib/role-guard'
 import { z } from 'zod'
 import { CreateTemplateSchema } from '@/lib/whatsapp/validators/template.schema'
 import { templateService } from '@/lib/whatsapp/template.service'
@@ -7,8 +7,9 @@ import { MetaAPIError } from '@/lib/whatsapp/errors'
 
 export async function POST(request: NextRequest) {
   try {
-    const user = await getCurrentUser()
-    const orgId = user?.organizationId || null
+    const { error: authError, user } = await requireAnyUser()
+    if (authError) return authError
+    const orgId = user.organizationId || null
     const body = await request.json()
     console.log('[API CREATE TEMPLATE] Incoming Payload Category:', body.category);
 

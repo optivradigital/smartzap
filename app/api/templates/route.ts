@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getWhatsAppCredentials } from '@/lib/whatsapp-credentials'
-import { getCurrentUser } from '@/lib/clerk-auth'
 import { requireAnyUser } from '@/lib/role-guard'
 import { loadProviderConfig } from '@/lib/whatsapp-provider/factory'
 import { supabase } from '@/lib/supabase'
@@ -58,8 +57,9 @@ async function fetchTemplatesFromMeta(businessAccountId: string, accessToken: st
 // GET /api/templates
 export async function GET() {
   try {
-    const user = await getCurrentUser()
-    const orgId = user?.organizationId || null
+    const { error: authError, user } = await requireAnyUser()
+    if (authError) return authError
+    const orgId = user.organizationId || null
     const orgConfig = orgId ? await loadProviderConfig(orgId).catch(() => null) : null
     const isEvolution = orgConfig?.type === 'evolution'
 
