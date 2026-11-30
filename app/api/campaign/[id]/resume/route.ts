@@ -9,7 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { campaignDb } from '@/lib/supabase-db'
 import { CampaignStatus } from '@/types'
-import { getRequestOrgId, SUPER_ADMIN_ORG } from '@/lib/org-context'
+import { getRequestOrgId, canAccessOrgRecord } from '@/lib/org-context'
 
 export async function POST(
   request: NextRequest,
@@ -25,7 +25,7 @@ export async function POST(
     if (!existing) {
       return NextResponse.json({ error: 'Campaign not found' }, { status: 404 })
     }
-    if (orgId !== SUPER_ADMIN_ORG && existing.organizationId && existing.organizationId !== orgId) {
+    if (!canAccessOrgRecord(orgId, existing.organizationId)) {
       return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
     }
 

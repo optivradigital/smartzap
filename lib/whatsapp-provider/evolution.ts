@@ -5,6 +5,7 @@
  */
 
 import type { IWhatsAppProvider, SendMessageOptions, SendTextResult, ConnectionStatus } from './types'
+import { evolutionFetch } from './evolution-url'
 
 export class EvolutionProvider implements IWhatsAppProvider {
   readonly type = 'evolution' as const
@@ -12,7 +13,7 @@ export class EvolutionProvider implements IWhatsAppProvider {
   constructor(
     private readonly baseUrl: string,   // ex: https://evolution.optivra.digital
     private readonly apiKey: string,
-    private readonly instance: string,  // ex: SmartZap
+    readonly instance: string,  // ex: SmartZap
   ) {}
 
   private get headers() {
@@ -22,6 +23,10 @@ export class EvolutionProvider implements IWhatsAppProvider {
     }
   }
 
+  private request(url: string, init?: Parameters<typeof evolutionFetch>[2]) {
+    return evolutionFetch(this.baseUrl, url, init)
+  }
+
   private formatPhone(phone: string): string {
     return phone.replace(/\D/g, '')
   }
@@ -29,13 +34,13 @@ export class EvolutionProvider implements IWhatsAppProvider {
   /** Ensure the instance exists, creating it if needed. Returns QR from create response if available. */
   private async ensureInstance(): Promise<string | undefined> {
     try {
-      const check = await fetch(
+      const check = await this.request(
         `${this.baseUrl}/instance/connectionState/${this.instance}`,
         { headers: this.headers }
       )
       if (check.status === 404) {
         // Instance doesn't exist — create it
-        const createRes = await fetch(`${this.baseUrl}/instance/create`, {
+        const createRes = await this.request(`${this.baseUrl}/instance/create`, {
           method: 'POST',
           headers: this.headers,
           body: JSON.stringify({
@@ -64,7 +69,7 @@ export class EvolutionProvider implements IWhatsAppProvider {
   private async fetchQrCode(): Promise<string | undefined> {
     try {
       // Try v2 connect endpoint
-      const res = await fetch(
+      const res = await this.request(
         `${this.baseUrl}/instance/connect/${this.instance}`,
         { headers: this.headers }
       )
@@ -84,7 +89,7 @@ export class EvolutionProvider implements IWhatsAppProvider {
       if (qr) return qr
 
       // Fallback: fetchInstances (some versions embed QR there)
-      const res2 = await fetch(
+      const res2 = await this.request(
         `${this.baseUrl}/instance/fetchInstances`,
         { headers: this.headers }
       )
@@ -114,7 +119,7 @@ export class EvolutionProvider implements IWhatsAppProvider {
         await sleep(typingDurationMs)
       }
 
-      const res = await fetch(
+      const res = await this.request(
         `${this.baseUrl}/message/sendText/${this.instance}`,
         {
           method: 'POST',
@@ -147,7 +152,7 @@ export class EvolutionProvider implements IWhatsAppProvider {
 
   private async sendTyping(phone: string, durationMs: number): Promise<void> {
     try {
-      await fetch(
+      await this.request(
         `${this.baseUrl}/chat/presence/${this.instance}`,
         {
           method: 'POST',
@@ -168,7 +173,7 @@ export class EvolutionProvider implements IWhatsAppProvider {
       // Ensure instance exists before checking state (may return QR from create response)
       const qrFromCreate = await this.ensureInstance()
 
-      const res = await fetch(
+      const res = await this.request(
         `${this.baseUrl}/instance/connectionState/${this.instance}`,
         { headers: this.headers }
       )
@@ -185,7 +190,7 @@ export class EvolutionProvider implements IWhatsAppProvider {
       if (state === 'open') {
         // Fetch connected number info
         try {
-          const infoRes = await fetch(
+          const infoRes = await this.request(
             `${this.baseUrl}/instance/fetchInstances`,
             { headers: this.headers }
           )
@@ -224,31 +229,44 @@ export class EvolutionProvider implements IWhatsAppProvider {
     }
   }
 
-  /** Configure Evolution webhook to send events to the app */
-  async configureWebhook(appUrl: string): Promise<void> {
-    const webhookUrl = `${appUrl.replace(/\/$/, '')}/api/webhook`
+  /**
+   * Configure Evolution webhook to send events to the app. Devolve true só se a Evolution aceitou.
+   * Corpo no formato v1; a v2 recusa (400) e nada muda — ver docs/seguranca-webhooks-ativacao.md.
+   * webhook_by_events: false — com true a v1 anexa o evento ao fim da URL (/api/webhook/messages-upsert),
+   * rota que não existe e que estragaria o ?secret=.
+   */
+  async configureWebhook(appUrl: string, secret?: string): Promise<boolean> {
+    const base = `${appUrl.replace(/\/$/, '')}/api/webhook`
+    const webhookUrl = secret ? `${base}?secret=${encodeURIComponent(secret)}` : base
     try {
-      await fetch(
+      const res = await this.request(
         `${this.baseUrl}/webhook/set/${this.instance}`,
         {
           method: 'POST',
           headers: this.headers,
           body: JSON.stringify({
             url: webhookUrl,
-            webhook_by_events: true,
+            webhook_by_events: false,
             webhook_base64: false,
             events: ['MESSAGES_UPDATE', 'MESSAGES_UPSERT', 'CONNECTION_UPDATE'],
           }),
         }
       )
-      console.log(`[Evolution] Webhook configured → ${webhookUrl}`)
+      if (!res.ok) {
+        const body = await res.text().catch(() => '')
+        console.warn(`[Evolution] webhook/set recusado (${this.instance}) ${res.status}: ${body.slice(0, 200)}${secret ? ' — [seg][A1] segredo NÃO gravado na Evolution' : ''}`)
+        return false
+      }
+      console.log(`[Evolution] Webhook configured (${this.instance}) → ${base}${secret ? ' (com segredo)' : ''}`)
+      return true
     } catch (e) {
       console.warn('[Evolution] configureWebhook failed (non-fatal):', e)
+      return false
     }
   }
 
   async disconnect(): Promise<void> {
-    await fetch(
+    await this.request(
       `${this.baseUrl}/instance/logout/${this.instance}`,
       { method: 'DELETE', headers: this.headers }
     )
@@ -257,7 +275,7 @@ export class EvolutionProvider implements IWhatsAppProvider {
   /** Clear stale session and generate a fresh QR code */
   async forceReconnect(): Promise<ConnectionStatus> {
     // Logout to clear any stale WhatsApp session (non-fatal)
-    await fetch(
+    await this.request(
       `${this.baseUrl}/instance/logout/${this.instance}`,
       { method: 'DELETE', headers: this.headers }
     ).catch(() => {})
@@ -290,7 +308,7 @@ export class EvolutionProvider implements IWhatsAppProvider {
     ]
     for (const url of endpoints) {
       try {
-        const res = await fetch(url, {
+        const res = await this.request(url, {
           method: 'POST',
           headers: this.headers,
           body: JSON.stringify({ numbers: cleanPhones }),

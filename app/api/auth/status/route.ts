@@ -5,7 +5,7 @@
 
 import { NextResponse } from 'next/server'
 import { auth, currentUser } from '@clerk/nextjs/server'
-import { getActiveOrgId } from '@/lib/clerk-auth'
+import { getActiveOrgId, findSmartZapUserRow } from '@/lib/clerk-auth'
 import { supabase } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
@@ -29,12 +29,8 @@ export async function GET() {
     const clerkUser = await currentUser()
     const email = clerkUser?.emailAddresses?.[0]?.emailAddress ?? ''
 
-    // Look up user in smartzap_users by email
-    const { data: dbUser } = await supabase
-      .from('smartzap_users')
-      .select('id, email, name, role, organization_id')
-      .eq('email', email.toLowerCase())
-      .single()
+    // Mesma regra do getCurrentUser (Clerk compartilhado com o ExeQ)
+    const dbUser = clerkUser ? await findSmartZapUserRow(clerkUser) : null
 
     const user = dbUser
       ? {

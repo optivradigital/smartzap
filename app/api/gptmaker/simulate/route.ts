@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireManager } from '@/lib/role-guard'
 import { getCurrentUser } from '@/lib/clerk-auth'
 import { loadProviderConfig } from '@/lib/whatsapp-provider/factory'
+import { resolveGptMakerCreds } from '@/lib/gptmaker-credentials'
 
 export async function POST(request: NextRequest) {
   const { error } = await requireManager()
@@ -32,16 +33,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'phone e message são obrigatórios' }, { status: 400 })
   }
 
-  let agentId = process.env.GPTMAKER_AGENT_ID
-  let token = process.env.GPTMAKER_JWT_TOKEN
-
-  if (orgId) {
-    try {
-      const orgConfig = await loadProviderConfig(orgId)
-      if (orgConfig?.gptmakerAgentId) agentId = orgConfig.gptmakerAgentId
-      if (orgConfig?.gptmakerJwtToken) token = orgConfig.gptmakerJwtToken
-    } catch { /* fall through */ }
-  }
+  // A3: com org, nunca cai no agente/token global (salvo org liberada em GPTMAKER_GLOBAL_ORGS)
+  const orgConfig = orgId ? await loadProviderConfig(orgId).catch(() => null) : null
+  const { agentId, token } = resolveGptMakerCreds(orgConfig, orgId, { strict: true })
 
   if (!agentId || !token) {
     return NextResponse.json({ error: 'GPT Maker não configurado' }, { status: 400 })

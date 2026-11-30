@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { contactDb } from '@/lib/supabase-db'
-import { getRequestOrgId, SUPER_ADMIN_ORG } from '@/lib/org-context'
+import { getRequestOrgId, canAccessOrgRecord } from '@/lib/org-context'
 
 interface Params {
   params: Promise<{ id: string }>
@@ -25,7 +25,7 @@ export async function GET(request: Request, { params }: Params) {
       )
     }
 
-    if (orgId !== SUPER_ADMIN_ORG && contact.organizationId && contact.organizationId !== orgId) {
+    if (!canAccessOrgRecord(orgId, contact.organizationId)) {
       return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
     }
 
@@ -55,7 +55,7 @@ export async function PATCH(request: Request, { params }: Params) {
     if (!existing) {
       return NextResponse.json({ error: 'Contato não encontrado' }, { status: 404 })
     }
-    if (orgId !== SUPER_ADMIN_ORG && existing.organizationId && existing.organizationId !== orgId) {
+    if (!canAccessOrgRecord(orgId, existing.organizationId)) {
       return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
     }
 
@@ -95,7 +95,7 @@ export async function DELETE(request: Request, { params }: Params) {
     if (!existing) {
       return NextResponse.json({ error: 'Contato não encontrado' }, { status: 404 })
     }
-    if (orgId !== SUPER_ADMIN_ORG && existing.organizationId && existing.organizationId !== orgId) {
+    if (!canAccessOrgRecord(orgId, existing.organizationId)) {
       return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
     }
 

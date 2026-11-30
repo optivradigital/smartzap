@@ -7,6 +7,7 @@
 
 import { NextResponse } from 'next/server'
 import { conversationVariableDb, botConversationDb } from '@/lib/supabase-db'
+import { requireOrgRecord } from '@/lib/org-context'
 
 interface RouteParams {
   params: Promise<{ id: string }>
@@ -20,6 +21,8 @@ interface RouteParams {
 export async function GET(request: Request, { params }: RouteParams) {
   try {
     const { id } = await params
+    const guard = await requireOrgRecord('bot_conversations', id)
+    if (guard.error) return guard.error
 
     // Verificar se conversa existe
     const conversation = await botConversationDb.getById(id)
@@ -66,6 +69,8 @@ export async function GET(request: Request, { params }: RouteParams) {
 export async function PUT(request: Request, { params }: RouteParams) {
   try {
     const { id } = await params
+    const guard = await requireOrgRecord('bot_conversations', id)
+    if (guard.error) return guard.error
     const body = await request.json()
 
     // Verificar se conversa existe

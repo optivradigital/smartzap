@@ -7,7 +7,11 @@ import {
   getUserFriendlyMessage,
 } from '@/lib/whatsapp-errors'
 import { botDb, botConversationDb, botMessageDb, settingsDb } from '@/lib/supabase-db'
-import { loadProviderConfig, findOrgByEvolutionInstance } from '@/lib/whatsapp-provider/factory'
+import { loadProviderConfig, findOrgByEvolutionInstance, getEvolutionWebhookAuth, activateEvolutionWebhookSecret } from '@/lib/whatsapp-provider/factory'
+import { evolutionFetch } from '@/lib/whatsapp-provider/evolution-url'
+import type { ProviderConfig } from '@/lib/whatsapp-provider/types'
+import { checkSharedSecret, envId, verifyMetaSignature, warnOnce } from '@/lib/webhook-auth'
+import { resolveGptMakerCreds } from '@/lib/gptmaker-credentials'
 import { getWhatsAppCredentials } from '@/lib/whatsapp-credentials'
 
 // Fixed ID for the AI bot — created in Supabase bots table
@@ -96,17 +100,9 @@ async function handleIncomingMessage(
   provider: ReplyProvider,
   orgId?: string | null
 ): Promise<void> {
-  // Load per-org GPT Maker credentials from Redis, fall back to global env
-  let agentId = process.env.GPTMAKER_AGENT_ID
-  let gptToken = process.env.GPTMAKER_JWT_TOKEN
-
-  if (orgId) {
-    try {
-      const orgConfig = await loadProviderConfig(orgId)
-      if (orgConfig?.gptmakerAgentId) agentId = orgConfig.gptmakerAgentId
-      if (orgConfig?.gptmakerJwtToken) gptToken = orgConfig.gptmakerJwtToken
-    } catch { /* fall through to env */ }
-  }
+  // Credenciais GPT Maker da org; o token global só nas condições de resolveGptMakerCreds (A3)
+  const orgConfig = orgId ? await loadProviderConfig(orgId).catch(() => null) : null
+  const { agentId, token: gptToken } = resolveGptMakerCreds(orgConfig, orgId)
 
   if (!gptToken || !agentId) {
     console.error('[Agent] Missing GPT Maker credentials for org', orgId)
@@ -231,7 +227,8 @@ async function handleIncomingMessage(
     // 5. Send response and store with waMessageId
     if (provider.type === 'evolution') {
       const instanceEncoded = encodeURIComponent(provider.instanceName)
-      const sendRes = await fetch(
+      const sendRes = await evolutionFetch(
+        provider.evolutionUrl,
         `${provider.evolutionUrl}/message/sendText/${instanceEncoded}`,
         {
           method: 'POST',
@@ -281,12 +278,49 @@ async function handleIncomingMessage(
   }
 }
 
+// ── Evolution: segredo por instância (achado A1) ─────────────────────────────
+// Devolve a org dona da instância, ou null se a requisição deve ser recusada/ignorada.
+async function authenticateEvolution(
+  request: NextRequest,
+  instanceName: string
+): Promise<{ orgId: string; orgConfig: ProviderConfig | null } | { reject: true } | null> {
+  const orgId = await findOrgByEvolutionInstance(instanceName)
+  if (!orgId) return null
+  const orgConfig = await loadProviderConfig(orgId).catch(() => null)
+  const evoAuth = await getEvolutionWebhookAuth(instanceName)
+  const result = checkSharedSecret(evoAuth?.secret, request.nextUrl.searchParams.get('secret'), evoAuth?.activeIn)
+  if (result === 'reject') {
+    console.warn(`[seg][A1] webhook Evolution recusado: segredo ausente/errado (instância ${instanceName})`)
+    return { reject: true }
+  }
+  if (result === 'activate') {
+    await activateEvolutionWebhookSecret(instanceName)
+    console.log(`[seg][A1] segredo do webhook Evolution ATIVADO para a instância ${instanceName} neste ambiente (${envId()})`)
+  }
+  if (result === 'transitional') {
+    warnOnce(`evo:${instanceName}`, `[seg][A1] webhook Evolution da instância ${instanceName} sem segredo ativo — aceitando (proteção INATIVA). Ver docs/seguranca-webhooks-ativacao.md`)
+  }
+  return { orgId, orgConfig }
+}
+
+const unauthorized = () => NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+
 // ── Main POST handler ─────────────────────────────────────────────────────────
 export async function POST(request: NextRequest) {
-  const body = await request.json()
+  const rawBody = await request.text()
+  let body
+  try {
+    body = JSON.parse(rawBody)
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
+  }
 
   // ── Evolution: delivery/read status updates ──────────────────────────────
   if (body.event === 'messages.update') {
+    // Status só vale de instância de alguma org (campanhas e bot sempre saem por uma)
+    const auth = await authenticateEvolution(request, body.instance || '')
+    if (!auth) return NextResponse.json({ status: 'ok' })
+    if ('reject' in auth) return unauthorized()
     const rawData = body.data
     const updates: Array<{ key: { id: string; fromMe: boolean }; update: { status: string } }> =
       Array.isArray(rawData) ? rawData : (rawData ? [rawData] : [])
@@ -378,19 +412,19 @@ export async function POST(request: NextRequest) {
     const instanceName: string = body.instance || ''
     console.log(`📩 [Evolution] Incoming from ${phone} (${instanceName}): "${text.substring(0, 60)}"`)
 
-    const orgId = await findOrgByEvolutionInstance(instanceName)
-    if (!orgId) {
+    const auth = await authenticateEvolution(request, instanceName)
+    if (!auth) {
       console.warn('[Agent] No org found for Evolution instance:', instanceName)
       return NextResponse.json({ status: 'ok' })
     }
-
-    const orgConfig = await loadProviderConfig(orgId).catch(() => null)
+    if ('reject' in auth) return unauthorized()
+    const { orgId, orgConfig } = auth
     const evolutionUrl = orgConfig?.evolutionUrl || process.env.EVOLUTION_API_URL || ''
     const evolutionApiKey = orgConfig?.evolutionApiKey || process.env.EVOLUTION_API_KEY || ''
 
     // Mark message as read → sends blue ticks to sender
     if (evolutionUrl && evolutionApiKey && msg.key?.id && remoteJid) {
-      fetch(`${evolutionUrl}/chat/markMessageAsRead/${encodeURIComponent(instanceName)}`, {
+      evolutionFetch(evolutionUrl, `${evolutionUrl}/chat/markMessageAsRead/${encodeURIComponent(instanceName)}`, {
         method: 'POST',
         headers: { apikey: evolutionApiKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -409,6 +443,16 @@ export async function POST(request: NextRequest) {
   // ── Meta Cloud API webhook ────────────────────────────────────────────────
   if (body.object !== 'whatsapp_business_account') {
     return NextResponse.json({ status: 'ignored' })
+  }
+
+  // A1: assinatura da Meta (X-Hub-Signature-256 com o App Secret)
+  const signatureOk = verifyMetaSignature(rawBody, request.headers.get('x-hub-signature-256'))
+  if (signatureOk === false) {
+    console.warn('[seg][A1] webhook Meta recusado: assinatura inválida')
+    return unauthorized()
+  }
+  if (signatureOk === null) {
+    warnOnce('meta-sig', '[seg][A1] META_APP_SECRET não definida — webhook Meta aceito sem assinatura (proteção INATIVA). Ver docs/seguranca-webhooks-ativacao.md')
   }
 
   console.log('📨 Meta webhook received')

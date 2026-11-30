@@ -4,6 +4,7 @@ import { getWhatsAppCredentials } from "@/lib/whatsapp-credentials";
 import { loadProviderConfig } from "@/lib/whatsapp-provider/factory";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser } from "@/lib/clerk-auth";
+import { isRecordInOrg } from "@/lib/org-context";
 
 interface DispatchContact {
   phone: string;
@@ -18,17 +19,6 @@ export async function POST(request: NextRequest) {
   const { campaignId, templateName, templateNames, whatsappCredentials, templateVariables, variableColumnMap, flowId } = body;
   let { contacts } = body;
 
-  // Resolve variableColumnMap from the campaign when not provided in the body
-  let resolvedVariableColumnMap: Record<number, string> | undefined = variableColumnMap;
-  if (!resolvedVariableColumnMap) {
-    const { data: campaignRow } = await supabase
-      .from("campaigns")
-      .select("variable_column_map")
-      .eq("id", campaignId)
-      .single();
-    resolvedVariableColumnMap = campaignRow?.variable_column_map ?? undefined;
-  }
-
   // Get current user for org-scoped credentials
   const currentUser = await getCurrentUser();
   const orgId = currentUser?.organizationId || null;
@@ -38,6 +28,22 @@ export async function POST(request: NextRequest) {
       { error: 'Organização não identificada. Faça login novamente.' },
       { status: 400 }
     )
+  }
+
+  // A campanha (e a lista de contatos dela) tem de ser da empresa de quem dispara
+  if (typeof campaignId !== "string" || !(await isRecordInOrg("campaigns", campaignId, orgId))) {
+    return NextResponse.json({ error: "Campanha não encontrada" }, { status: 404 });
+  }
+
+  // Resolve variableColumnMap from the campaign when not provided in the body
+  let resolvedVariableColumnMap: Record<number, string> | undefined = variableColumnMap;
+  if (!resolvedVariableColumnMap) {
+    const { data: campaignRow } = await supabase
+      .from("campaigns")
+      .select("variable_column_map")
+      .eq("id", campaignId)
+      .single();
+    resolvedVariableColumnMap = campaignRow?.variable_column_map ?? undefined;
   }
 
   // Get template variables from campaign if not provided

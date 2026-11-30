@@ -155,7 +155,7 @@ export function BrandingSettings() {
               <>
                 <Image size={28} />
                 <span className="text-sm">Clique para carregar logo</span>
-                <span className="text-xs text-muted-foreground/60">PNG, JPG, SVG ou WebP - max 2MB</span>
+                <span className="text-xs text-muted-foreground/60">PNG, JPG ou WebP - max 2MB</span>
               </>
             )}
           </button>
@@ -163,7 +163,7 @@ export function BrandingSettings() {
         <input
           ref={fileRef}
           type="file"
-          accept="image/png,image/jpeg,image/jpg,image/svg+xml,image/webp"
+          accept="image/png,image/jpeg,image/jpg,image/webp"
           className="hidden"
           onChange={handleFileChange}
         />

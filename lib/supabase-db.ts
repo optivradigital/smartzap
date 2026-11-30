@@ -475,10 +475,10 @@ export const contactDb = {
         return Array.from(tagSet).sort()
     },
 
-    getStats: async () => {
-        const { data, error } = await supabase
-            .from('contacts')
-            .select('status')
+    getStats: async (orgId: string) => {
+        let query = supabase.from('contacts').select('status')
+        if (orgId !== '*') query = query.eq('organization_id', orgId)
+        const { data, error } = await query
 
         if (error) throw error
 

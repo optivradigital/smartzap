@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { requireManager } from "@/lib/role-guard";
+import { isRecordInOrg, SUPER_ADMIN_ORG } from "@/lib/org-context";
 
 // Normaliza número para formato internacional (ex: 5511999887766)
 function normalizePhone(raw: string): string | null {
@@ -94,6 +95,10 @@ export async function POST(request: NextRequest) {
 
   if (!file) {
     return NextResponse.json({ error: "Arquivo não enviado" }, { status: 400 });
+  }
+  // Sem empresa só chega o super admin (getCurrentUser nega os demais)
+  if (campaignId && !(await isRecordInOrg("campaigns", campaignId, orgId ?? SUPER_ADMIN_ORG))) {
+    return NextResponse.json({ error: "Campanha não encontrada" }, { status: 404 });
   }
 
   const fileName = file.name.toLowerCase();

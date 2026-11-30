@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect } from 'react'
-import { Users, Plus, Trash2, Shield, User, Eye, EyeOff, Loader2, Check, Crown, Building2 } from 'lucide-react'
+import { Users, Plus, Trash2, Shield, User, Loader2, Check, Crown, Building2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 
@@ -50,11 +50,9 @@ export function UserManagement() {
 
   // Form state
   const [newEmail, setNewEmail] = useState('')
-  const [newPassword, setNewPassword] = useState('')
   const [newName, setNewName] = useState('')
   const [newRole, setNewRole] = useState<AppRole>('user')
   const [newOrgId, setNewOrgId] = useState('')
-  const [showPw, setShowPw] = useState(false)
   const [creating, setCreating] = useState(false)
 
   const fetchUsers = async () => {
@@ -98,7 +96,7 @@ export function UserManagement() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newEmail || !newPassword) { toast.error('Preencha e-mail e senha'); return }
+    if (!newEmail) { toast.error('Preencha o e-mail'); return }
     if (isSuperAdmin && !newOrgId) { toast.error('Selecione a organização'); return }
 
     setCreating(true)
@@ -108,7 +106,6 @@ export function UserManagement() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: newEmail,
-          password: newPassword,
           name: newName,
           role: newRole,
           organizationId: newOrgId || currentUser?.organizationId,
@@ -116,8 +113,8 @@ export function UserManagement() {
       })
       const data = await res.json()
       if (!res.ok) { toast.error(data.error || 'Erro ao criar usuário'); return }
-      toast.success('Usuário criado!')
-      setNewEmail(''); setNewPassword(''); setNewName(''); setNewRole('user')
+      toast.success('Convite enviado para ' + newEmail)
+      setNewEmail(''); setNewName(''); setNewRole('user')
       if (isSuperAdmin) setNewOrgId('')
       setShowForm(false)
       fetchUsers()
@@ -195,24 +192,13 @@ export function UserManagement() {
               className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-purple-500" />
           </div>
 
-          <div className="relative">
-            <label className="text-xs text-muted-foreground mb-1 block">Senha (mín. 6 caracteres)</label>
-            <input type={showPw ? 'text' : 'password'} value={newPassword} onChange={e => setNewPassword(e.target.value)}
-              placeholder="Mínimo 6 caracteres" required minLength={6}
-              className="w-full bg-background border border-border rounded-lg px-3 py-2 pr-10 text-sm text-foreground focus:outline-none focus:border-purple-500" />
-            <button type="button" onClick={() => setShowPw(!showPw)}
-              className="absolute right-3 bottom-2 text-muted-foreground hover:text-foreground">
-              {showPw ? <EyeOff size={14} /> : <Eye size={14} />}
-            </button>
-          </div>
-
           <div className="flex gap-2 justify-end">
             <button type="button" onClick={() => setShowForm(false)}
               className="px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors">Cancelar</button>
             <button type="submit" disabled={creating}
               className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-semibold transition-colors">
               {creating ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
-              Criar usuário
+              Enviar convite
             </button>
           </div>
         </form>
@@ -259,7 +245,7 @@ export function UserManagement() {
           })}
         </div>
       )}
-      <p className="text-xs text-muted-foreground">Cada usuário acessa o SmartZap com seu próprio e-mail e senha.</p>
+      <p className="text-xs text-muted-foreground">Cada usuário recebe um convite por e-mail e cria a própria senha.</p>
     </div>
   )
 }

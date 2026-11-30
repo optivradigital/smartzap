@@ -47,6 +47,10 @@ export interface ProviderConfig {
   chatwootApiTokenSaved?: boolean
   chatwootApiTokenPreview?: string
   chatwootInboxId?: string
+  // Token da URL do Agent Bot (?token=). ActiveIn = ambientes (envId) que já receberam uma
+  // chamada com o token; neles, chamada sem token é recusada.
+  chatwootBotToken?: string
+  chatwootBotTokenActiveIn?: string[]
   chatwootTeamId?: string
   chatwootAssigneeId?: string  // Chatwoot agent ID to assign when humanizing (e.g. Mariane)
   // Agent routing map: { default: rockyId, constansa: constansaId, demi: demiId, ... }

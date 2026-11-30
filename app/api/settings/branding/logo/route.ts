@@ -1,10 +1,21 @@
 import { NextResponse } from 'next/server'
 import { getSupabaseAdmin } from '@/lib/supabase'
 import { getRequestOrgId } from '@/lib/org-context'
+import { requireManager } from '@/lib/role-guard'
+
+// SVG fica de fora: o bucket é público e SVG executa script. Extensão vem do tipo, não do nome.
+const EXT_BY_TYPE: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+}
 
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: Request) {
+  const { error: authError } = await requireManager()
+  if (authError) return authError
   const orgId = await getRequestOrgId()
   if (!orgId) return NextResponse.json({ error: 'Nao autenticado' }, { status: 401 })
 
@@ -18,15 +29,14 @@ export async function POST(request: Request) {
     const file = formData.get('file') as File | null
     if (!file) return NextResponse.json({ error: 'Nenhum arquivo enviado' }, { status: 400 })
 
-    const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/svg+xml', 'image/webp']
-    if (!allowedTypes.includes(file.type)) {
-      return NextResponse.json({ error: 'Tipo nao permitido. Use PNG, JPG, SVG ou WebP.' }, { status: 400 })
+    const ext = EXT_BY_TYPE[file.type]
+    if (!ext) {
+      return NextResponse.json({ error: 'Tipo nao permitido. Use PNG, JPG ou WebP.' }, { status: 400 })
     }
     if (file.size > 2 * 1024 * 1024) {
       return NextResponse.json({ error: 'Arquivo muito grande. Maximo 2MB.' }, { status: 400 })
     }
 
-    const ext = file.name.split('.').pop() || 'png'
     const path = 'logos/' + effectiveOrg + '/logo.' + ext
     const bytes = await file.arrayBuffer()
     const buffer = Buffer.from(bytes)
