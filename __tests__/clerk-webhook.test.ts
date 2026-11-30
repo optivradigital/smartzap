@@ -8,8 +8,6 @@ const m = vi.hoisted(() => ({
   insert: vi.fn(),
   update: vi.fn(),
   is: vi.fn(),
-  memberships: vi.fn(),
-  invitations: vi.fn(),
 }))
 
 // A assinatura não é o que está em teste: o corpo passa direto.
@@ -19,15 +17,6 @@ vi.mock('svix', () => ({
       return JSON.parse(body)
     }
   },
-}))
-
-vi.mock('@clerk/nextjs/server', () => ({
-  clerkClient: async () => ({
-    users: {
-      getOrganizationMembershipList: m.memberships,
-      getOrganizationInvitationList: m.invitations,
-    },
-  }),
 }))
 
 vi.mock('@/lib/supabase', () => ({
@@ -84,7 +73,6 @@ function send(type: 'user.created' | 'user.updated', verification = 'verified') 
 }
 
 const userCreated = (verification?: string) => send('user.created', verification)
-const list = (...data: object[]) => ({ data, totalCount: data.length })
 const insertedTables = () => m.insert.mock.calls.map(([table]) => table)
 
 describe('webhook Clerk: user.created', () => {
@@ -93,8 +81,6 @@ describe('webhook Clerk: user.created', () => {
     vi.stubEnv('CLERK_WEBHOOK_SECRET', 'whsec_teste')
     m.linked = null
     m.existing = null
-    m.memberships.mockResolvedValue(list())
-    m.invitations.mockResolvedValue(list())
   })
 
   it('cadastro normal cria empresa em trial e usuário manager', async () => {
@@ -107,34 +93,7 @@ describe('webhook Clerk: user.created', () => {
     })
   })
 
-  it.each(['pending', 'accepted'])('ignora convite de organização %s', async (status) => {
-    m.invitations.mockResolvedValue(list({ status }))
-    expect((await userCreated()).status).toBe(200)
-    expect(m.insert).not.toHaveBeenCalled()
-  })
-
-  it('ignora quem já é membro de organização', async () => {
-    m.memberships.mockResolvedValue(list({ id: 'orgmem_1' }))
-    expect((await userCreated()).status).toBe(200)
-    expect(m.insert).not.toHaveBeenCalled()
-  })
-
-  it.each(['revoked', 'expired'])('convite %s não bloqueia o cadastro', async (status) => {
-    m.invitations.mockResolvedValue(list({ status }))
-    await userCreated()
-    expect(insertedTables()).toEqual(['organizations', 'smartzap_users'])
-  })
-
-  it.each(['memberships', 'invitations'] as const)(
-    'falha na consulta de %s responde 500 sem criar nada',
-    async (call) => {
-      m[call].mockRejectedValue(new Error('Clerk fora do ar'))
-      expect((await userCreated()).status).toBe(500)
-      expect(m.insert).not.toHaveBeenCalled()
-    }
-  )
-
-  it('usuário existente só vincula o clerk_user_id, sem consultar a Clerk', async () => {
+  it('usuário existente só vincula o clerk_user_id', async () => {
     m.existing = { id: 'u1' }
     expect((await userCreated()).status).toBe(200)
     expect(m.update).toHaveBeenCalledWith(
@@ -145,8 +104,6 @@ describe('webhook Clerk: user.created', () => {
     )
     expect(m.is).toHaveBeenCalledWith('clerk_user_id', null)
     expect(m.insert).not.toHaveBeenCalled()
-    expect(m.memberships).not.toHaveBeenCalled()
-    expect(m.invitations).not.toHaveBeenCalled()
   })
 
   it('e-mail não verificado não vincula nem cria', async () => {
