@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { templateProjectDb } from '@/lib/supabase-db'
-import { supabase } from '@/lib/supabase'
-import { getRequestOrgId, isRecordInOrg } from '@/lib/org-context'
+import { getRequestOrgId, isTemplateItemInOrg } from '@/lib/org-context'
 import { requireManager } from '@/lib/role-guard'
 import type { TemplateProjectItem } from '@/types'
 
@@ -12,8 +11,7 @@ const EDITABLE_FIELDS = ['name', 'content', 'header', 'footer', 'buttons', 'cate
 async function guardItem(id: string): Promise<NextResponse | null> {
     const orgId = await getRequestOrgId()
     if (!orgId) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
-    const { data } = await supabase.from('template_project_items').select('project_id').eq('id', id).maybeSingle()
-    if (!data || !(await isRecordInOrg('template_projects', data.project_id, orgId))) {
+    if (!(await isTemplateItemInOrg(id, orgId))) {
         return NextResponse.json({ error: 'Não encontrado' }, { status: 404 })
     }
     return null

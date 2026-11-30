@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyUser } from '@/lib/role-guard'
+import { isTemplateItemInOrg, SUPER_ADMIN_ORG } from '@/lib/org-context'
 import { z } from 'zod'
 import { CreateTemplateSchema } from '@/lib/whatsapp/validators/template.schema'
 import { templateService } from '@/lib/whatsapp/template.service'
@@ -32,6 +33,11 @@ export async function POST(request: NextRequest) {
       try {
         // Valida estrutura
         const parsed = CreateTemplateSchema.parse(temp)
+
+        // O serviço grava meta_id/meta_status no item: ele tem de ser da empresa (sem empresa só o super admin)
+        if (parsed.itemId && !(await isTemplateItemInOrg(parsed.itemId, orgId ?? SUPER_ADMIN_ORG))) {
+          throw new Error('Item do projeto não encontrado')
+        }
 
         // Chama Serviço ("A Fábrica")
         const result = await templateService.create(parsed, orgId)

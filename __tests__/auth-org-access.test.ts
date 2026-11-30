@@ -36,7 +36,7 @@ vi.mock('@clerk/nextjs/server', () => ({
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }))
 
 import { getCurrentUser } from '@/lib/clerk-auth'
-import { canAccessOrgRecord, requireOrgRecord, SUPER_ADMIN_ORG } from '@/lib/org-context'
+import { canAccessOrgRecord, requireOrgRecord, isTemplateItemInOrg, SUPER_ADMIN_ORG } from '@/lib/org-context'
 
 function clerk(id: string, email: string, status = 'verified') {
   return {
@@ -118,6 +118,15 @@ describe('posse por empresa', () => {
   it('registro de outra empresa é negado; da própria, liberado', () => {
     expect(canAccessOrgRecord('org_a', 'org_b')).toBe(false)
     expect(canAccessOrgRecord('org_a', 'org_a')).toBe(true)
+  })
+
+  it('item de projeto de template vale pela empresa do projeto', async () => {
+    db.template_projects = [{ id: 'p_a', organization_id: 'org_a' }, { id: 'p_b', organization_id: 'org_b' }]
+    db.template_project_items = [{ id: 'i_a', project_id: 'p_a' }, { id: 'i_b', project_id: 'p_b' }]
+    expect(await isTemplateItemInOrg('i_a', 'org_a')).toBe(true)
+    expect(await isTemplateItemInOrg('i_b', 'org_a')).toBe(false)
+    expect(await isTemplateItemInOrg('nao_existe', 'org_a')).toBe(false)
+    expect(await isTemplateItemInOrg('i_b', SUPER_ADMIN_ORG)).toBe(true)
   })
 
   it('requireOrgRecord: 401 sem usuário SmartZap, 404 fora da empresa, ok na própria', async () => {

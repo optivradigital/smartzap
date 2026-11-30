@@ -52,6 +52,12 @@ export async function isRecordInOrg(table: OrgTable, id: string, orgId: string):
   return !!data && canAccessOrgRecord(orgId, data.organization_id)
 }
 
+/** Item de projeto de template: a empresa é a do projeto dele. */
+export async function isTemplateItemInOrg(itemId: string, orgId: string): Promise<boolean> {
+  const { data } = await supabase.from('template_project_items').select('project_id').eq('id', itemId).maybeSingle()
+  return !!data && isRecordInOrg('template_projects', data.project_id, orgId)
+}
+
 type OrgGuard = { orgId: string; error: null } | { orgId: null; error: NextResponse }
 
 /** 401 sem usuário SmartZap; 404 quando o registro não é da empresa (não revela se existe). */
