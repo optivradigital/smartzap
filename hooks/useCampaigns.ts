@@ -2,26 +2,18 @@ import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { campaignService } from '../services';
 import { Campaign, CampaignStatus } from '../types';
-import { useRealtimeQuery } from './useRealtimeQuery';
 import { useCurrentUser } from './useCurrentUser';
 
-// --- Data Hook (React Query + Realtime) ---
+// --- Data Hook (React Query + polling pela API, que filtra por empresa) ---
 export const useCampaignsQuery = (initialData?: Campaign[]) => {
   const { activeOrgId } = useCurrentUser()
-  const orgFilter = activeOrgId && activeOrgId !== '*'
-    ? `organization_id=eq.${activeOrgId}`
-    : undefined
 
-  return useRealtimeQuery({
+  return useQuery({
     queryKey: ['campaigns', activeOrgId ?? 'default'],
     queryFn: campaignService.getAll,
     initialData: initialData,
     staleTime: 15 * 1000,  // 15 segundos
-    // Realtime configuration
-    table: 'campaigns',
-    events: ['INSERT', 'UPDATE', 'DELETE'],
-    debounceMs: 200,
-    filter: orgFilter,
+    refetchInterval: 15 * 1000,
   });
 };
 

@@ -50,32 +50,13 @@ export function getSupabaseAdmin(): SupabaseClient | null {
     return _supabaseAdmin
 }
 
-// Client-side client with anon key (respects RLS)
-// Use this for browser components
-let _supabaseBrowser: SupabaseClient | null = null
-
-export function getSupabaseBrowser(): SupabaseClient | null {
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-
-    if (!url || !key) {
-        // Return null when not configured - allows app to boot for setup wizard
-        return null
-    }
-
-    if (!_supabaseBrowser) {
-        _supabaseBrowser = createClient(url, key)
-    }
-    return _supabaseBrowser
-}
+// Sem cliente de navegador: anon/authenticated não têm acesso ao banco (RLS + REVOKE,
+// migration 0014). O navegador lê tudo pelas rotas /api, que filtram por empresa.
 
 // Backwards-compatible export (defaults to admin client for API routes)
 export const supabase = {
     get admin() {
         return getSupabaseAdmin()
-    },
-    get browser() {
-        return getSupabaseBrowser()
     },
     // Default to admin for server-side operations
     from: (table: string) => {

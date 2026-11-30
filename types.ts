@@ -795,69 +795,6 @@ export interface FlowEngineContext {
   previousNodeId?: string;
 }
 
-// =============================================================================
-// SUPABASE REALTIME TYPES
-// =============================================================================
-
-/**
- * Tables that have Realtime enabled
- */
-export type RealtimeTable =
-  | 'campaigns'
-  | 'campaign_contacts'
-  | 'contacts'
-  | 'bot_conversations'
-  | 'bot_messages'
-  | 'flows'
-  | 'flow_executions'
-  | 'template_projects'
-  | 'template_project_items';
-
-/**
- * Event types for Realtime subscriptions
- */
-export type RealtimeEventType = 'INSERT' | 'UPDATE' | 'DELETE' | '*';
-
-/**
- * Payload received from Supabase Realtime
- */
-export interface RealtimePayload<T = Record<string, unknown>> {
-  schema: 'public';
-  table: RealtimeTable;
-  commit_timestamp: string;
-  eventType: RealtimeEventType;
-  new: T | null;
-  old: T | null;
-  errors: string[] | null;
-}
-
-/**
- * Channel connection status
- */
-export type ChannelStatus =
-  | 'SUBSCRIBED'
-  | 'TIMED_OUT'
-  | 'CLOSED'
-  | 'CHANNEL_ERROR';
-
-/**
- * Subscription configuration
- */
-export interface RealtimeSubscriptionConfig {
-  table: RealtimeTable;
-  event?: RealtimeEventType;
-  filter?: string; // e.g., 'id=eq.123'
-}
-
-/**
- * Realtime connection state
- */
-export interface RealtimeState {
-  isConnected: boolean;
-  status: ChannelStatus | null;
-  error?: string;
-}
-
 export type ProjectStatus = 'draft' | 'submitted' | 'completed';
 
 export interface TemplateProject {
