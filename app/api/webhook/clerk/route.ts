@@ -3,6 +3,7 @@
  *
  * Syncs Clerk user events to the smartzap_users table.
  * Events handled: user.created, user.updated, user.deleted
+ * user.created is ignored for organization guests (ExeQ shares this Clerk instance).
  *
  * Setup: configure the webhook URL in Clerk Dashboard
  *   https://dashboard.clerk.com → Webhooks → Add endpoint
@@ -14,6 +15,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { Webhook } from 'svix'
+import { clerkClient } from '@clerk/nextjs/server'
 import { supabase } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
@@ -43,6 +45,22 @@ function getPrimaryEmail(payload: ClerkUserPayload): string {
 function getFullName(payload: ClerkUserPayload): string {
   const parts = [payload.first_name, payload.last_name].filter(Boolean)
   return parts.join(' ') || ''
+}
+
+// O ExeQ usa a mesma instância Clerk e cria usuários só por convite de Organization; o SmartZap
+// não usa Organizations. No user.created o convite pode estar pendente (membership ainda não
+// existe) ou já aceito, por isso consulta os dois. Erro aqui vira 500 e o Clerk reenvia.
+async function isOrganizationGuest(userId: string): Promise<boolean> {
+  const { users } = await clerkClient()
+  const [memberships, invitations] = await Promise.all([
+    users.getOrganizationMembershipList({ userId, limit: 1 }),
+    users.getOrganizationInvitationList({ userId, limit: 100 }),
+  ])
+
+  return (
+    memberships.data.length > 0 ||
+    invitations.data.some((i) => i.status === 'pending' || i.status === 'accepted')
+  )
 }
 
 export async function POST(req: NextRequest) {
@@ -91,6 +109,11 @@ export async function POST(req: NextRequest) {
         .single()
 
       if (!existing) {
+        if (await isOrganizationGuest(data.id)) {
+          console.log(`[clerk-webhook] Convidado de organização ignorado — userId: ${data.id}`)
+          return NextResponse.json({ received: true })
+        }
+
         const slug = email.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '-')
         const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString()
 
