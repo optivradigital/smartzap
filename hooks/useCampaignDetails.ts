@@ -3,11 +3,28 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate } from '@/lib/navigation';
 import { toast } from 'sonner';
 import { campaignService } from '../services';
-import { useCampaignRealtime } from './useCampaignRealtime';
 import { CampaignStatus, MessageStatus, Message } from '../types';
 
-// Polling interval as backup while Realtime is connected (60 seconds)
-const BACKUP_POLLING_INTERVAL = 60 * 1000;
+const POST_COMPLETION_WINDOW_MS = 5 * 60 * 1000;
+
+/**
+ * Intervalo de polling do detalhe da campanha (substitui o Supabase Realtime do navegador).
+ * Ativa (enviando/agendada, ou concluída há menos de 5 min): mais rápido quanto menor a campanha.
+ * Fora disso: false (sem polling; a tela mostra o botão "Atualizar").
+ */
+export function getCampaignPollInterval(
+  status: CampaignStatus | undefined,
+  recipients: number,
+  completedAt: string | undefined,
+  now: number = Date.now()
+): number | false {
+  const active = status === CampaignStatus.SENDING || status === CampaignStatus.SCHEDULED ||
+    (status === CampaignStatus.COMPLETED && (!completedAt || now - new Date(completedAt).getTime() < POST_COMPLETION_WINDOW_MS));
+  if (!active) return false;
+  if (recipients < 1000) return 5000;
+  if (recipients <= 10000) return 15000;
+  return 60000;
+}
 
 export const useCampaignDetailsController = () => {
   const { id } = useParams<{ id: string }>();
@@ -28,25 +45,9 @@ export const useCampaignDetailsController = () => {
 
   const campaign = campaignQuery.data;
 
-  // Real-time updates via Supabase Realtime with smart debounce
-  const { isConnected: isRealtimeConnected, shouldShowRefreshButton } = useCampaignRealtime({
-    campaignId: id,
-    status: campaign?.status,
-    recipients: campaign?.recipients || 0,
-    completedAt: campaign?.completedAt,
-  });
-
-  // Polling logic:
-  // - Small campaigns with Realtime: 60s backup polling
-  // - Large campaigns (>= 10k) without Realtime: 60s primary polling
-  const isActiveCampaign = campaign?.status === CampaignStatus.SENDING ||
-    campaign?.status === CampaignStatus.SCHEDULED ||
-    campaign?.status === CampaignStatus.COMPLETED;
-
-  const isLargeCampaign = (campaign?.recipients || 0) >= 10000;
-
-  // Poll if: (connected as backup) OR (large campaign needs polling as primary)
-  const shouldPoll = isActiveCampaign && (isRealtimeConnected || isLargeCampaign);
+  const pollInterval = getCampaignPollInterval(campaign?.status, campaign?.recipients || 0, campaign?.completedAt);
+  const isRealtimeConnected = pollInterval !== false;
+  const shouldShowRefreshButton = !isRealtimeConnected;
 
   // Fetch messages with optional polling
   const messagesQuery = useQuery({
@@ -54,8 +55,7 @@ export const useCampaignDetailsController = () => {
     queryFn: () => campaignService.getMessages(id!, { limit: fetchLimit }),
     enabled: !!id,
     staleTime: 5000,
-    // Backup polling only while connected and active
-    refetchInterval: shouldPoll ? BACKUP_POLLING_INTERVAL : false,
+    refetchInterval: pollInterval,
   });
 
   // Auto-expand: if the first batch has more records, refetch with the real total
@@ -72,7 +72,7 @@ export const useCampaignDetailsController = () => {
     queryFn: () => campaignService.getById(id!),
     enabled: !!id && !id.startsWith('temp_'),
     staleTime: 5000,
-    refetchInterval: shouldPoll ? BACKUP_POLLING_INTERVAL : false,
+    refetchInterval: pollInterval,
   });
 
   // Use the campaign data (prefer the polling-enabled query)
@@ -224,7 +224,7 @@ export const useCampaignDetailsController = () => {
     navigate,
     realStats,
     messageStats: messagesQuery.data?.stats,
-    // Realtime status
+    // "Ao vivo" = polling ativo
     isRealtimeConnected,
     shouldShowRefreshButton,
     isRefreshing,

@@ -7,7 +7,6 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useClerk } from '@clerk/nextjs'
 import { useTheme } from 'next-themes'
-import { useRealtimeNotifications } from '@/hooks/useRealtimeNotifications'
 import {
     LayoutDashboard,
     MessageSquare,
@@ -471,8 +470,6 @@ export function DashboardShell({
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
     const [isLoggingOut, setIsLoggingOut] = useState(false)
     const { theme, setTheme } = useTheme()
-
-    useRealtimeNotifications({ enabled: true })
 
     // Hydrate auth status in React Query if needed, or just use it directly
     // For now we use the prop directly for immediate rendering
