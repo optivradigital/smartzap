@@ -14,11 +14,13 @@ import type { ProviderConfig } from '@/lib/whatsapp-provider/types'
 
 /**
  * true/false = a instância existe/não existe na Evolution compartilhada; null = não deu para saber.
+ * O dono é global por NOME (findOrgByEvolutionInstance ignora a URL), por isso vale para qualquer URL.
  * Usa o mesmo contrato que o app já usa para criar a instância (connectionState → 404 = não existe).
  */
 async function sharedEvolutionInstanceExists(instance: string): Promise<boolean | null> {
   const base = process.env.EVOLUTION_API_URL?.replace(/\/+$/, '')
-  if (!base || !process.env.EVOLUTION_API_KEY) return null
+  // Sem Evolution compartilhada neste ambiente não há instância alheia para tomar
+  if (!base || !process.env.EVOLUTION_API_KEY) return false
   try {
     const res = await fetch(`${base}/instance/connectionState/${encodeURIComponent(instance)}`, {
       headers: { apikey: process.env.EVOLUTION_API_KEY },
@@ -30,6 +32,12 @@ async function sharedEvolutionInstanceExists(instance: string): Promise<boolean 
     return null
   }
 }
+
+const STRING_FIELDS = [
+  'type', 'phoneNumberId', 'businessAccountId', 'accessToken', 'evolutionUrl', 'evolutionApiKey',
+  'evolutionInstance', 'gptmakerAgentId', 'gptmakerJwtToken', 'gptmakerChannelId', 'chatwootUrl',
+  'chatwootAccountId', 'chatwootApiToken', 'chatwootInboxId',
+] as const
 
 export async function GET() {
   const { error } = await requireManager()
@@ -101,6 +109,13 @@ export async function POST(req: NextRequest) {
 
   const body: ProviderConfig & { tokenSaved?: boolean; evolutionKeySaved?: boolean } = await req.json()
 
+  // Campos que viram chave de posse, URL ou comparação (===) precisam ser string: um array passaria
+  // na regex do nome da instância e furaria as comparações
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      STRING_FIELDS.some(f => body[f] !== undefined && typeof body[f] !== 'string')) {
+    return NextResponse.json({ error: 'Corpo inválido: os campos de texto devem ser string.' }, { status: 400 })
+  }
+
   if (!body.type || !['meta', 'evolution'].includes(body.type)) {
     return NextResponse.json({ error: 'type deve ser meta ou evolution' }, { status: 400 })
   }
@@ -130,10 +145,10 @@ export async function POST(req: NextRequest) {
     if (!isSharedEvolutionUrl(body.evolutionUrl) && !(await isPublicUrl(body.evolutionUrl))) {
       return NextResponse.json({ error: 'URL da Evolution inválida: use um endereço http(s) público (endereços internos não são aceitos).' }, { status: 400 })
     }
-    // Na Evolution compartilhada, instância que já existe e não é desta org (ex.: usada só pelo Make)
-    // seria tomada por ela — com ou sem chave: com chave inventada a org vira "dona" no Redis e recebe
-    // os eventos. Instância nova continua livre (é criada no QR); vincular existente é do super admin.
-    if (isSharedEvolutionUrl(body.evolutionUrl) && !guardUser.isSuperAdmin) {
+    // Instância que já existe na Evolution compartilhada e não é desta org (ex.: usada só pelo Make)
+    // seria tomada por ela — com qualquer URL ou chave: o dono é registrado pelo nome e a org passa a
+    // receber os eventos. Instância nova continua livre (é criada no QR); vincular existente é do super admin.
+    if (!guardUser.isSuperAdmin) {
       const current = await loadProviderConfig(orgId)
       const isOwn = current?.type === 'evolution' && current.evolutionInstance === body.evolutionInstance
       if (!isOwn) {

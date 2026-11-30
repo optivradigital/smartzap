@@ -137,10 +137,33 @@ describe('POST /api/whatsapp/provider', async () => {
       expect((await res.json()).error).toMatch(/super admin/)
     }
     expect(getCfg('org_a').type).toBe('meta')
-    // servidor próprio com chave própria não é consultado
-    fetchMock.mockClear()
+    // o dono é global por nome: servidor próprio ou variação da URL compartilhada também não toma o nome
+    for (const evolutionUrl of ['https://evo.cliente.example', 'http://evo/', 'https://EVOLUTION.optivra.digital/']) {
+      expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl, evolutionApiKey: 'propria' }))).status, evolutionUrl).toBe(409)
+    }
+    expect(getCfg('org_a').type).toBe('meta')
+    // nome livre no servidor compartilhado: servidor próprio com chave própria salva
+    instanceState(404)
+    expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'https://evo.cliente.example', evolutionApiKey: 'propria' }))).status).toBe(200)
+    expect(String(fetchMock.mock.calls.at(-1)?.[0])).toBe('http://evo/instance/connectionState/inst_a')
+  })
+
+  it('sem Evolution compartilhada no ambiente não há o que checar (não responde 503)', async () => {
+    instanceState(200)
+    delete process.env.EVOLUTION_API_URL
+    delete process.env.EVOLUTION_API_KEY
     expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'https://evo.cliente.example', evolutionApiKey: 'propria' }))).status).toBe(200)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('recusa campos de posse/URL que não sejam string (array furaria a regex e o ===)', async () => {
+    setCfg('org_b', { type: 'evolution', evolutionUrl: 'http://evo', evolutionInstance: 'inst_b' })
+    for (const extra of [{ evolutionInstance: ['inst_b'] }, { evolutionUrl: ['http://evo'] }, { evolutionApiKey: { a: 1 } },
+      { chatwootUrl: ['https://cw.example'] }, { gptmakerAgentId: ['x'] }, { type: ['evolution'] }]) {
+      expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo', ...extra }))).status, JSON.stringify(extra)).toBe(400)
+    }
+    for (const body of [null, ['x'], 'x']) expect((await POST(req('/api/whatsapp/provider', JSON.stringify(body)))).status).toBe(400)
+    expect(store.has(cfgKey('org_a'))).toBe(false)
   })
 
   it('Evolution fora do ar na checagem: 503, não salva', async () => {
