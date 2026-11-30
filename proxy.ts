@@ -10,9 +10,7 @@ const isPublicRoute = createRouteMatcher([
   '/api/webhook(.*)',
   '/api/chatwoot-bot(.*)',
   '/api/health(.*)',
-  '/api/system(.*)',
   '/api/campaign/process(.*)',
-  '/api/account/alerts(.*)',
 ])
 
 export const config = {

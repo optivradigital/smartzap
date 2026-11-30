@@ -18,7 +18,7 @@ export async function GET() {
     const orgId = user?.organizationId
 
     // If org has no credentials saved, check env vars before giving up
-    const { loadProviderConfig, isOrgScoped } = await import('@/lib/whatsapp-provider/factory')
+    const { loadProviderConfig, isOrgScoped, findOrgByEvolutionInstance, ensureEvolutionWebhookSecret } = await import('@/lib/whatsapp-provider/factory')
     const config = await loadProviderConfig(orgId)
     // Org sem config própria nunca herda o número do .env/de outra org
     const { getWhatsAppCredentials } = await import('@/lib/whatsapp-credentials')
@@ -41,7 +41,11 @@ export async function GET() {
       // EVOLUTION_WEBHOOK_BASE_URL: ambiente de teste mantém os webhooks apontando pra produção
       const appUrl = process.env.EVOLUTION_WEBHOOK_BASE_URL || process.env.NEXT_PUBLIC_APP_URL
       if (appUrl) {
-        provider.configureWebhook(appUrl).catch(() => {})
+        // A1: instância de alguma org → webhook sempre com o segredo DA INSTÂNCIA (também quando o
+        // super admin sem org usa a config global), para nunca regravar sem segredo depois de ativado
+        const owned = !!(await findOrgByEvolutionInstance(provider.instance))
+        const secret = owned ? await ensureEvolutionWebhookSecret(provider.instance) : undefined
+        provider.configureWebhook(appUrl, secret).catch(() => {})
       }
     }
 

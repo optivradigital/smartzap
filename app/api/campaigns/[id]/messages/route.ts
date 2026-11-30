@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { MessageStatus } from '@/types'
 import { campaignDb } from '@/lib/supabase-db'
-import { getRequestOrgId, SUPER_ADMIN_ORG } from '@/lib/org-context'
+import { getRequestOrgId, canAccessOrgRecord } from '@/lib/org-context'
 
 // Force dynamic rendering (no caching)
 export const dynamic = 'force-dynamic'
@@ -32,7 +32,7 @@ export async function GET(request: Request, { params }: Params) {
     if (!campaign) {
       return NextResponse.json({ error: 'Campanha não encontrada' }, { status: 404 })
     }
-    if (orgId !== SUPER_ADMIN_ORG && campaign.organizationId && campaign.organizationId !== orgId) {
+    if (!canAccessOrgRecord(orgId, campaign.organizationId)) {
       return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
     }
 

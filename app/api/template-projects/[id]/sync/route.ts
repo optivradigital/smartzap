@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { templateProjectDb } from '@/lib/supabase-db'
 import { getWhatsAppCredentials } from '@/lib/whatsapp-credentials'
 import { requireManager } from '@/lib/role-guard'
+import { isRecordInOrg, SUPER_ADMIN_ORG } from '@/lib/org-context'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,6 +17,10 @@ export async function POST(
         const orgId = user.organizationId || null
 
         const { id } = await params
+        // Sem empresa só chega o super admin (getCurrentUser nega os demais)
+        if (!(await isRecordInOrg('template_projects', id, orgId ?? SUPER_ADMIN_ORG))) {
+            return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+        }
         const project = await templateProjectDb.getById(id)
         if (!project) {
             return NextResponse.json({ error: 'Project not found' }, { status: 404 })

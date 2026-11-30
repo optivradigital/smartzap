@@ -6,9 +6,11 @@
 
 import { MetaProvider } from "./meta";
 import { EvolutionProvider } from "./evolution";
+import { toInternalEvolutionUrl, isSharedEvolutionUrl } from "./evolution-url";
 import type { IWhatsAppProvider, ProviderConfig, WhatsAppProviderType } from "./types";
 import { getWhatsAppCredentials, saveWhatsAppCredentials } from "@/lib/whatsapp-credentials";
 import { redis } from "@/lib/redis";
+import { envId, newWebhookSecret } from "@/lib/webhook-auth";
 
 // ── Keys (per-org) ────────────────────────────────────────────────────────────
 
@@ -44,16 +46,7 @@ export async function findOrgByEvolutionInstance(
   return null;
 }
 
-/**
- * A URL pública da Evolution passa pelo Cloudflare, que responde 403 ("Just a moment...")
- * a chamadas do servidor. Se a org salvou a URL pública, usa a interna (EVOLUTION_API_URL).
- */
-export function toInternalEvolutionUrl(url?: string): string | undefined {
-  const pub = process.env.EVOLUTION_PUBLIC_URL?.replace(/\/+$/, "");
-  const internal = process.env.EVOLUTION_API_URL;
-  if (url && pub && internal && url.replace(/\/+$/, "") === pub) return internal;
-  return url;
-}
+export { toInternalEvolutionUrl, isSharedEvolutionUrl };
 
 // ── Persistência ──────────────────────────────────────────────────────────────
 
@@ -90,10 +83,54 @@ export async function loadProviderConfig(
       typeof raw === "string" ? raw : JSON.stringify(raw)
     ) as ProviderConfig;
     config.evolutionUrl = toInternalEvolutionUrl(config.evolutionUrl);
+    // Sem chave própria, os chamadores completam com EVOLUTION_API_KEY (global): nunca mandá-la
+    // para uma URL escolhida pela org (achado C2) — força a Evolution compartilhada.
+    if (config.evolutionUrl && !config.evolutionApiKey && !isSharedEvolutionUrl(config.evolutionUrl)) {
+      console.warn(`[seg][C2] org ${orgId}: evolutionUrl externa sem chave própria — usando EVOLUTION_API_URL`);
+      config.evolutionUrl = process.env.EVOLUTION_API_URL;
+    }
     return config;
   } catch {
     return null;
   }
+}
+
+// ── Segredo do webhook da Evolution (achado A1) ───────────────────────────────
+// Por INSTÂNCIA, não por org: o webhook é da instância, então super admin sem org (config global)
+// e duas orgs com a mesma instância regravam o webhook com o mesmo segredo.
+export type EvolutionWebhookAuth = { secret: string; activeIn?: string[] };
+const evoWebhookKey = (instance: string) => `whatsapp:evolution:webhook-auth:${instance}`;
+
+export async function getEvolutionWebhookAuth(instance: string): Promise<EvolutionWebhookAuth | null> {
+  const raw = await redis.get(evoWebhookKey(instance));
+  if (!raw) return null;
+  return (typeof raw === "string" ? JSON.parse(raw) : raw) as EvolutionWebhookAuth;
+}
+
+export async function ensureEvolutionWebhookSecret(instance: string): Promise<string> {
+  const existing = await getEvolutionWebhookAuth(instance);
+  if (existing?.secret) return existing.secret;
+  await redis.set(evoWebhookKey(instance), JSON.stringify({ secret: newWebhookSecret() }), { nx: true });
+  return (await getEvolutionWebhookAuth(instance))!.secret;
+}
+
+export async function activateEvolutionWebhookSecret(instance: string): Promise<void> {
+  const auth = await getEvolutionWebhookAuth(instance);
+  if (!auth) return;
+  const activeIn = [...new Set([...(auth.activeIn || []), envId()])];
+  await redis.set(evoWebhookKey(instance), JSON.stringify({ ...auth, activeIn }));
+}
+
+/** Grava só os campos de `patch` na config crua da org (sem as normalizações de loadProviderConfig). */
+export async function updateProviderConfig(
+  orgId: string,
+  patch: Partial<ProviderConfig>
+): Promise<void> {
+  const key = providerConfigKey(orgId);
+  const raw = await redis.get(key);
+  if (!raw) return;
+  const config = JSON.parse(typeof raw === "string" ? raw : JSON.stringify(raw));
+  await redis.set(key, JSON.stringify({ ...config, ...patch }));
 }
 
 // ── Factory ───────────────────────────────────────────────────────────────────

@@ -7,6 +7,7 @@ import { NextResponse } from 'next/server'
 import { requireManager } from '@/lib/role-guard'
 import { getCurrentUser } from '@/lib/clerk-auth'
 import { loadProviderConfig, isOrgScoped } from '@/lib/whatsapp-provider/factory'
+import { evolutionFetch } from '@/lib/whatsapp-provider/evolution-url'
 
 export async function POST() {
   const { error } = await requireManager()
@@ -36,18 +37,20 @@ export async function POST() {
     return NextResponse.json({ error: 'Configuração Evolution incompleta' }, { status: 400 })
   }
 
-  const res = await fetch(
+  const res = await evolutionFetch(
+    evolutionUrl,
     `${evolutionUrl.replace(/\/$/, '')}/instance/logout/${evolutionInstance}`,
     {
       method: 'DELETE',
       headers: { apikey: evolutionApiKey },
     }
-  )
+  ).catch((e: Error) => e)
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    console.error('[Disconnect] Evolution logout error:', res.status, text.slice(0, 200))
-    return NextResponse.json({ error: 'Erro ao desconectar na Evolution API', status: res.status }, { status: 502 })
+  if (res instanceof Error || !res.ok) {
+    const status = res instanceof Error ? undefined : res.status
+    const text = res instanceof Error ? res.message : await res.text().catch(() => '')
+    console.error('[Disconnect] Evolution logout error:', status, text.slice(0, 200))
+    return NextResponse.json({ error: 'Erro ao desconectar na Evolution API', status }, { status: 502 })
   }
 
   return NextResponse.json({ ok: true })

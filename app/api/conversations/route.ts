@@ -28,10 +28,11 @@ export async function GET(request: NextRequest) {
     const offset = parseInt(searchParams.get('offset') || '0')
 
     const orgId = await getRequestOrgId()
+    if (!orgId) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
 
     // Buscar conversas filtradas pela org ativa
     const conversations = await botConversationDb.getAll({
-      organizationId: orgId || undefined,
+      organizationId: orgId,
     })
 
     // Aplicar filtros

@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { createClient } from '@/utils/supabase/client';
 import { cn } from '@/lib/utils';
 import { WhatsAppPhonePreview } from '@/components/ui/WhatsAppPhonePreview';
 

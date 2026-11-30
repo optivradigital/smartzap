@@ -3,6 +3,7 @@
  *
  * Syncs Clerk user events to the smartzap_users table.
  * Events handled: user.created, user.updated, user.deleted
+ * user.created is ignored for organization guests (ExeQ shares this Clerk instance).
  *
  * Setup: configure the webhook URL in Clerk Dashboard
  *   https://dashboard.clerk.com → Webhooks → Add endpoint
@@ -14,6 +15,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { Webhook } from 'svix'
+import { clerkClient } from '@clerk/nextjs/server'
 import { supabase } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
@@ -21,6 +23,7 @@ export const dynamic = 'force-dynamic'
 interface ClerkEmailAddress {
   email_address: string
   id: string
+  verification: { status: string } | null
 }
 
 interface ClerkUserPayload {
@@ -40,9 +43,34 @@ function getPrimaryEmail(payload: ClerkUserPayload): string {
   return primary?.email_address ?? payload.email_addresses[0]?.email_address ?? ''
 }
 
+// Mesma regra do login (lib/clerk-auth.ts): só o e-mail principal VERIFICADO liga uma linha
+// existente a um clerk_user_id; sem isso, qualquer um com o e-mail alheio assumiria a conta.
+function getVerifiedPrimaryEmail(payload: ClerkUserPayload): string | null {
+  const primary = payload.email_addresses.find(
+    (e) => e.id === payload.primary_email_address_id
+  )
+  return primary?.verification?.status === 'verified' ? primary.email_address.toLowerCase() : null
+}
+
 function getFullName(payload: ClerkUserPayload): string {
   const parts = [payload.first_name, payload.last_name].filter(Boolean)
   return parts.join(' ') || ''
+}
+
+// O ExeQ usa a mesma instância Clerk e cria usuários só por convite de Organization; o SmartZap
+// não usa Organizations. No user.created o convite pode estar pendente (membership ainda não
+// existe) ou já aceito, por isso consulta os dois. Erro aqui vira 500 e o Clerk reenvia.
+async function isOrganizationGuest(userId: string): Promise<boolean> {
+  const { users } = await clerkClient()
+  const [memberships, invitations] = await Promise.all([
+    users.getOrganizationMembershipList({ userId, limit: 1 }),
+    users.getOrganizationInvitationList({ userId, limit: 100 }),
+  ])
+
+  return (
+    memberships.data.length > 0 ||
+    invitations.data.some((i) => i.status === 'pending' || i.status === 'accepted')
+  )
 }
 
 export async function POST(req: NextRequest) {
@@ -84,6 +112,13 @@ export async function POST(req: NextRequest) {
       const email = getPrimaryEmail(data)
       const name = getFullName(data)
 
+      const { data: linked } = await supabase
+        .from('smartzap_users')
+        .select('id')
+        .eq('clerk_user_id', data.id)
+        .maybeSingle()
+      if (linked) return NextResponse.json({ received: true })
+
       const { data: existing } = await supabase
         .from('smartzap_users')
         .select('id')
@@ -91,6 +126,11 @@ export async function POST(req: NextRequest) {
         .single()
 
       if (!existing) {
+        if (await isOrganizationGuest(data.id)) {
+          console.log(`[clerk-webhook] Convidado de organização ignorado — userId: ${data.id}`)
+          return NextResponse.json({ received: true })
+        }
+
         const slug = email.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '-')
         const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString()
 
@@ -121,24 +161,26 @@ export async function POST(req: NextRequest) {
           console.log(`[clerk-webhook] Usuário + org criados: ${email}`)
         }
       } else {
-        await supabase
-          .from('smartzap_users')
-          .update({ clerk_user_id: data.id })
-          .eq('email', email.toLowerCase())
-          .is('clerk_user_id', null)
+        const verifiedEmail = getVerifiedPrimaryEmail(data)
+        if (verifiedEmail) {
+          await supabase
+            .from('smartzap_users')
+            .update({ clerk_user_id: data.id })
+            .eq('email', verifiedEmail)
+            .is('clerk_user_id', null)
+        }
         console.log(`[clerk-webhook] Usuário já existe: ${email}`)
       }
     }
 
     if (type === 'user.updated') {
-      const email = getPrimaryEmail(data)
       const name = getFullName(data)
 
-      if (email && name) {
+      if (name) {
         await supabase
           .from('smartzap_users')
           .update({ name })
-          .eq('email', email.toLowerCase())
+          .eq('clerk_user_id', data.id)
       }
     }
 

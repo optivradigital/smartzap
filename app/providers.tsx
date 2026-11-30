@@ -1,7 +1,6 @@
 'use client'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { RealtimeProvider } from '@/components/providers/RealtimeProvider'
 import { ThemeProvider } from 'next-themes'
 import { useState } from 'react'
 
@@ -25,9 +24,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider attribute="class" defaultTheme="dark" disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>
-        <RealtimeProvider>
-          {children}
-        </RealtimeProvider>
+        {children}
       </QueryClientProvider>
     </ThemeProvider>
   )

@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAnyUser } from '@/lib/role-guard'
+import { aiRateLimit } from '@/lib/ai-rate-limit'
 import { GenerateTemplateSchema, validateBody, formatZodErrors } from '@/lib/api-validation'
 import { generateText } from '@/lib/ai'
 
 export async function POST(request: NextRequest) {
+  const { user, error: authError } = await requireAnyUser()
+  if (authError) return authError
+  const limited = await aiRateLimit(user)
+  if (limited) return limited
   try {
     const body = await request.json()
 
