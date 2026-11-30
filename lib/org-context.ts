@@ -5,7 +5,9 @@
  * Used by API routes to scope all database queries to the correct org.
  */
 
+import { NextResponse } from 'next/server'
 import { getCurrentUser } from './clerk-auth'
+import { supabase } from './supabase'
 
 export const SUPER_ADMIN_ORG = '*'  // Sentinel for super admin (sees all)
 
@@ -32,4 +34,32 @@ export function applyOrgFilter<T>(
 ): T {
   if (orgId === SUPER_ADMIN_ORG) return query
   return query.eq('organization_id', orgId)
+}
+
+/**
+ * O registro (organization_id dele) pode ser visto pela empresa da requisição?
+ * Registro sem empresa só para o super admin sem empresa selecionada.
+ */
+export function canAccessOrgRecord(orgId: string, recordOrgId: string | null | undefined): boolean {
+  if (orgId === SUPER_ADMIN_ORG) return true
+  return !!recordOrgId && recordOrgId === orgId
+}
+
+type OrgTable = 'campaigns' | 'contacts' | 'bot_conversations' | 'template_projects'
+
+export async function isRecordInOrg(table: OrgTable, id: string, orgId: string): Promise<boolean> {
+  const { data } = await supabase.from(table).select('organization_id').eq('id', id).maybeSingle()
+  return !!data && canAccessOrgRecord(orgId, data.organization_id)
+}
+
+type OrgGuard = { orgId: string; error: null } | { orgId: null; error: NextResponse }
+
+/** 401 sem usuário SmartZap; 404 quando o registro não é da empresa (não revela se existe). */
+export async function requireOrgRecord(table: OrgTable, id: string): Promise<OrgGuard> {
+  const orgId = await getRequestOrgId()
+  if (!orgId) return { orgId: null, error: NextResponse.json({ error: 'Não autenticado' }, { status: 401 }) }
+  if (!(await isRecordInOrg(table, id, orgId))) {
+    return { orgId: null, error: NextResponse.json({ error: 'Não encontrado' }, { status: 404 }) }
+  }
+  return { orgId, error: null }
 }
