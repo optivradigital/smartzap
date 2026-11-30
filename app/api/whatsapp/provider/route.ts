@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { saveProviderConfig, loadProviderConfig, updateProviderConfig, isOrgScoped, isSharedEvolutionUrl, findOrgByEvolutionInstance } from '@/lib/whatsapp-provider/factory'
 import { newWebhookSecret } from '@/lib/webhook-auth'
+import { isPublicUrl } from '@/lib/whatsapp-provider/evolution-url'
 import { requireManager } from '@/lib/role-guard'
 import { getCurrentUser } from '@/lib/clerk-auth'
 import type { ProviderConfig } from '@/lib/whatsapp-provider/types'
@@ -88,6 +89,11 @@ export async function POST(req: NextRequest) {
   if (body.type === 'evolution') {
     if (!body.evolutionUrl) return NextResponse.json({ error: 'evolutionUrl é obrigatório' }, { status: 400 })
     if (!body.evolutionInstance) return NextResponse.json({ error: 'evolutionInstance é obrigatório' }, { status: 400 })
+    // O nome vai no caminho da URL: "/", "?", "#", controle ou espaço nas pontas mudariam o endpoint
+    // ou o dono da instância (a Evolution compartilhada recebe a chave global)
+    if (!/^(?!\.{1,2}$)(?!\s)[^/\\?#%\x00-\x1f\x7f]+(?<!\s)$/.test(body.evolutionInstance)) {
+      return NextResponse.json({ error: 'Nome da instância inválido: não use / \\ ? # % nem espaços no começo ou no fim.' }, { status: 400 })
+    }
     const owner = await findOrgByEvolutionInstance(body.evolutionInstance)
     if (owner && owner !== orgId) {
       return NextResponse.json({ error: 'Essa instância já está em uso por outra organização. Escolha outro nome.' }, { status: 409 })
@@ -101,6 +107,9 @@ export async function POST(req: NextRequest) {
     // C2: a chave global só serve para a Evolution compartilhada
     if (!body.evolutionApiKey && !isSharedEvolutionUrl(body.evolutionUrl)) {
       return NextResponse.json({ error: 'Para usar um servidor Evolution próprio, informe a API key dele.' }, { status: 400 })
+    }
+    if (!isSharedEvolutionUrl(body.evolutionUrl) && !(await isPublicUrl(body.evolutionUrl))) {
+      return NextResponse.json({ error: 'URL da Evolution inválida: use um endereço http(s) público (endereços internos não são aceitos).' }, { status: 400 })
     }
   }
 

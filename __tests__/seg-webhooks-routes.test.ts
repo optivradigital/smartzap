@@ -23,6 +23,7 @@ vi.mock('@/lib/supabase-db', () => ({
   botConversationDb: { getByContact: async () => null, create: async () => ({ id: 'c1', status: 'active' }) },
   botMessageDb: { create: async () => {}, getByConversation: async () => [], updateStatus: async () => {} },
 }))
+vi.mock('node:dns/promises', () => ({ lookup: async () => [{ address: '93.184.216.34', family: 4 }] }))
 let currentUser: { organizationId: string; role: string; isSuperAdmin?: boolean } | null = null
 vi.mock('@/lib/clerk-auth', () => ({ getCurrentUser: async () => currentUser }))
 
@@ -77,6 +78,20 @@ describe('POST /api/whatsapp/provider', async () => {
   it('C2: aceita a URL pública compartilhada sem chave e URL própria com chave', async () => {
     expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'https://evolution.optivra.digital' }))).status).toBe(200)
     expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'https://evo.cliente.example', evolutionApiKey: 'propria' }))).status).toBe(200)
+  })
+
+  it('SSRF: recusa URL própria interna mesmo com chave própria', async () => {
+    for (const evolutionUrl of ['http://169.254.169.254', 'http://127.0.0.1:3002', 'http://[::1]']) {
+      expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl, evolutionApiKey: 'propria' }))).status).toBe(400)
+    }
+    expect(store.has(cfgKey('org_a'))).toBe(false)
+  })
+
+  it('recusa nome de instância que mudaria o endpoint; aceita espaços e colchetes no meio', async () => {
+    for (const evolutionInstance of ['a/../b', 'outra?x', 'outra#', 'a%2Fb', '..', 'inst\ta', 'inst_a ', ' inst_a']) {
+      expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionInstance, evolutionUrl: 'http://evo' }))).status, evolutionInstance).toBe(400)
+    }
+    expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionInstance: '[Lima] Aurora v2.1', evolutionUrl: 'http://evo' }))).status).toBe(200)
   })
 
   it('A3: manager sem token próprio não troca o Agent ID; manter o mesmo continua salvando', async () => {

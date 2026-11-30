@@ -17,6 +17,7 @@ docker logs smartzap-teste 2>&1 | grep '\[seg\]'    # teste
 | Achado | O que muda |
 |---|---|
 | **C2** | A `EVOLUTION_API_KEY` (global) só vai para a Evolution compartilhada (`EVOLUTION_API_URL`, ou `EVOLUTION_PUBLIC_URL`, que vira a interna). Salvar URL própria sem chave própria → 400. Config antiga com URL de fora e sem chave passa a usar `EVOLUTION_API_URL` e loga `[seg][C2] org …`. Orgs com URL própria **e** chave própria continuam como estão. |
+| **SSRF** | URL de Evolution própria só pode ser http(s) público: IP interno, loopback, link-local/metadata (inclusive via DNS) é recusado ao salvar (400) e em cada chamada; redirect não é seguido. A Evolution compartilhada pode continuar interna. Bloqueio em config antiga loga `[seg][SSRF]`. Nome de instância não aceita `/ \\ ? # %`. |
 | **B1** | `GET /api/webhook/info` exige sessão de manager. O *verify token* da Meta só aparece para o super admin; para os outros vem vazio (o override de webhook por número continua usando o token salvo). |
 | **A3 (parte)** | `POST /api/gptmaker/simulate` com org nunca usa o token/agente global. Manager sem token GPT Maker próprio não consegue trocar o *Agent ID* da org (só o super admin troca). |
 | A3 (parte) | O registro de campanha no GPT Maker (`campaign/process`) segue a mesma regra do webhook (`GPTMAKER_GLOBAL_ORGS`). |

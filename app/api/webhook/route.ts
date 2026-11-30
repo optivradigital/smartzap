@@ -8,6 +8,7 @@ import {
 } from '@/lib/whatsapp-errors'
 import { botDb, botConversationDb, botMessageDb, settingsDb } from '@/lib/supabase-db'
 import { loadProviderConfig, findOrgByEvolutionInstance, getEvolutionWebhookAuth, activateEvolutionWebhookSecret } from '@/lib/whatsapp-provider/factory'
+import { evolutionFetch } from '@/lib/whatsapp-provider/evolution-url'
 import type { ProviderConfig } from '@/lib/whatsapp-provider/types'
 import { checkSharedSecret, envId, verifyMetaSignature, warnOnce } from '@/lib/webhook-auth'
 import { resolveGptMakerCreds } from '@/lib/gptmaker-credentials'
@@ -226,7 +227,8 @@ async function handleIncomingMessage(
     // 5. Send response and store with waMessageId
     if (provider.type === 'evolution') {
       const instanceEncoded = encodeURIComponent(provider.instanceName)
-      const sendRes = await fetch(
+      const sendRes = await evolutionFetch(
+        provider.evolutionUrl,
         `${provider.evolutionUrl}/message/sendText/${instanceEncoded}`,
         {
           method: 'POST',
@@ -422,7 +424,7 @@ export async function POST(request: NextRequest) {
 
     // Mark message as read → sends blue ticks to sender
     if (evolutionUrl && evolutionApiKey && msg.key?.id && remoteJid) {
-      fetch(`${evolutionUrl}/chat/markMessageAsRead/${encodeURIComponent(instanceName)}`, {
+      evolutionFetch(evolutionUrl, `${evolutionUrl}/chat/markMessageAsRead/${encodeURIComponent(instanceName)}`, {
         method: 'POST',
         headers: { apikey: evolutionApiKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({

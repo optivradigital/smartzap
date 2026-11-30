@@ -6,6 +6,7 @@
 
 import { MetaProvider } from "./meta";
 import { EvolutionProvider } from "./evolution";
+import { toInternalEvolutionUrl, isSharedEvolutionUrl } from "./evolution-url";
 import type { IWhatsAppProvider, ProviderConfig, WhatsAppProviderType } from "./types";
 import { getWhatsAppCredentials, saveWhatsAppCredentials } from "@/lib/whatsapp-credentials";
 import { redis } from "@/lib/redis";
@@ -45,22 +46,7 @@ export async function findOrgByEvolutionInstance(
   return null;
 }
 
-/**
- * A URL pública da Evolution passa pelo Cloudflare, que responde 403 ("Just a moment...")
- * a chamadas do servidor. Se a org salvou a URL pública, usa a interna (EVOLUTION_API_URL).
- */
-export function toInternalEvolutionUrl(url?: string): string | undefined {
-  const pub = process.env.EVOLUTION_PUBLIC_URL?.replace(/\/+$/, "");
-  const internal = process.env.EVOLUTION_API_URL;
-  if (url && pub && internal && url.replace(/\/+$/, "") === pub) return internal;
-  return url;
-}
-
-/** URL (pública ou interna) da Evolution compartilhada, a única que pode receber EVOLUTION_API_KEY. */
-export function isSharedEvolutionUrl(url?: string): boolean {
-  const internal = process.env.EVOLUTION_API_URL?.replace(/\/+$/, "");
-  return !!url && !!internal && toInternalEvolutionUrl(url)!.replace(/\/+$/, "") === internal;
-}
+export { toInternalEvolutionUrl, isSharedEvolutionUrl };
 
 // ── Persistência ──────────────────────────────────────────────────────────────
 

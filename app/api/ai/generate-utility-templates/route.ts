@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAnyUser } from '@/lib/role-guard'
+import { aiRateLimit } from '@/lib/ai-rate-limit'
 import { z } from 'zod'
 import { validateBody, formatZodErrors } from '@/lib/api-validation'
 import { ai, generateText, generateJSON } from '@/lib/ai'
@@ -322,8 +323,10 @@ async function generateWithLegacyPrompt(
 // ============================================================================
 
 export async function POST(request: NextRequest) {
-  const { error: authError } = await requireAnyUser()
+  const { user, error: authError } = await requireAnyUser()
   if (authError) return authError
+  const limited = await aiRateLimit(user)
+  if (limited) return limited
   try {
     const body = await request.json()
     console.log('[API ROUTE] Received Body:', JSON.stringify(body, null, 2));
