@@ -10,6 +10,7 @@ import { campaignDb, botConversationDb, botMessageDb } from "@/lib/supabase-db";
 import { CampaignStatus } from "@/types";
 import { getUserFriendlyMessage } from "@/lib/whatsapp-errors";
 import { loadProviderConfig } from "@/lib/whatsapp-provider/factory";
+import { resolveGptMakerCreds } from "@/lib/gptmaker-credentials";
 import { getWhatsAppCredentials } from "@/lib/whatsapp-credentials";
 import { EvolutionProvider } from "@/lib/whatsapp-provider/evolution";
 import { isInternalRequest } from "@/lib/internal-auth";
@@ -150,19 +151,9 @@ async function registerInGptMaker(
   templateVariables: string[] = [],
   renderedText?: string
 ): Promise<{ registered: boolean; reason?: string }> {
-  // Load per-org credentials first, fall back to global env
-  let agentId = process.env.GPTMAKER_AGENT_ID;
-  let token = process.env.GPTMAKER_JWT_TOKEN;
-
-  if (orgId) {
-    try {
-      const orgConfig = await loadProviderConfig(orgId);
-      if (orgConfig?.gptmakerAgentId) agentId = orgConfig.gptmakerAgentId;
-      if (orgConfig?.gptmakerJwtToken) token = orgConfig.gptmakerJwtToken;
-    } catch {
-      // fall through to global env
-    }
-  }
+  // Credenciais da org; token global só nas condições de resolveGptMakerCreds (A3)
+  const orgConfig = orgId ? await loadProviderConfig(orgId).catch(() => null) : null;
+  const { agentId, token } = resolveGptMakerCreds(orgConfig, orgId);
 
   if (!agentId || !token) {
     console.log("[GPTMaker] No credentials configured — skipping registration");

@@ -39,7 +39,15 @@ export function verifyMetaSignature(
 }
 
 /**
- * Segredo compartilhado com ativação automática:
+ * Teste e produção usam o mesmo Redis: a ativação é gravada por ambiente (host do app), para que
+ * validar no teste não ligue a proteção na produção (nem o contrário).
+ */
+export function envId(): string {
+  try { return new URL(process.env.NEXT_PUBLIC_APP_URL || '').host || 'local' } catch { return 'local' }
+}
+
+/**
+ * Segredo compartilhado com ativação automática (por ambiente, ver envId):
  * - 'ok': segredo certo; 'activate': segredo certo e ainda não ativo (o chamador grava active=true);
  * - 'transitional': sem segredo certo, mas a proteção ainda não foi ativada (aceita e loga);
  * - 'reject': proteção ativa e segredo ausente/errado.
@@ -48,8 +56,9 @@ export function verifyMetaSignature(
 export function checkSharedSecret(
   expected: string | undefined,
   given: string | null | undefined,
-  active: boolean | undefined
+  activeIn: string[] | undefined
 ): 'ok' | 'activate' | 'transitional' | 'reject' {
+  const active = !!activeIn?.includes(envId())
   if (expected && given && safeEqual(expected, given)) return active ? 'ok' : 'activate'
   return active ? 'reject' : 'transitional'
 }

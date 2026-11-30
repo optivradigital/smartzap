@@ -7,9 +7,9 @@ import {
   getUserFriendlyMessage,
 } from '@/lib/whatsapp-errors'
 import { botDb, botConversationDb, botMessageDb, settingsDb } from '@/lib/supabase-db'
-import { loadProviderConfig, updateProviderConfig, findOrgByEvolutionInstance } from '@/lib/whatsapp-provider/factory'
+import { loadProviderConfig, findOrgByEvolutionInstance, getEvolutionWebhookAuth, activateEvolutionWebhookSecret } from '@/lib/whatsapp-provider/factory'
 import type { ProviderConfig } from '@/lib/whatsapp-provider/types'
-import { checkSharedSecret, verifyMetaSignature, warnOnce } from '@/lib/webhook-auth'
+import { checkSharedSecret, envId, verifyMetaSignature, warnOnce } from '@/lib/webhook-auth'
 import { resolveGptMakerCreds } from '@/lib/gptmaker-credentials'
 import { getWhatsAppCredentials } from '@/lib/whatsapp-credentials'
 
@@ -285,18 +285,15 @@ async function authenticateEvolution(
   const orgId = await findOrgByEvolutionInstance(instanceName)
   if (!orgId) return null
   const orgConfig = await loadProviderConfig(orgId).catch(() => null)
-  const result = checkSharedSecret(
-    orgConfig?.evolutionWebhookSecret,
-    request.nextUrl.searchParams.get('secret'),
-    orgConfig?.evolutionWebhookSecretActive
-  )
+  const evoAuth = await getEvolutionWebhookAuth(instanceName)
+  const result = checkSharedSecret(evoAuth?.secret, request.nextUrl.searchParams.get('secret'), evoAuth?.activeIn)
   if (result === 'reject') {
     console.warn(`[seg][A1] webhook Evolution recusado: segredo ausente/errado (instância ${instanceName})`)
     return { reject: true }
   }
   if (result === 'activate') {
-    await updateProviderConfig(orgId, { evolutionWebhookSecretActive: true })
-    console.log(`[seg][A1] segredo do webhook Evolution ATIVADO para a instância ${instanceName}`)
+    await activateEvolutionWebhookSecret(instanceName)
+    console.log(`[seg][A1] segredo do webhook Evolution ATIVADO para a instância ${instanceName} neste ambiente (${envId()})`)
   }
   if (result === 'transitional') {
     warnOnce(`evo:${instanceName}`, `[seg][A1] webhook Evolution da instância ${instanceName} sem segredo ativo — aceitando (proteção INATIVA). Ver docs/seguranca-webhooks-ativacao.md`)

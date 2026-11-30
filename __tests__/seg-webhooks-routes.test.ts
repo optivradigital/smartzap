@@ -26,7 +26,7 @@ vi.mock('@/lib/supabase-db', () => ({
 let currentUser: { organizationId: string; role: string; isSuperAdmin?: boolean } | null = null
 vi.mock('@/lib/clerk-auth', () => ({ getCurrentUser: async () => currentUser }))
 
-const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
+const fetchMock = vi.fn(async (_url: unknown, _init?: { body?: string }) => new Response('{}', { status: 200 }))
 vi.stubGlobal('fetch', fetchMock)
 
 const cfgKey = (org: string) => `whatsapp:provider:config:${org}`
@@ -54,7 +54,14 @@ beforeEach(() => {
   process.env.GPTMAKER_JWT_TOKEN = 'token-global'
   delete process.env.GPTMAKER_GLOBAL_ORGS
   delete process.env.META_APP_SECRET
+  process.env.NEXT_PUBLIC_APP_URL = 'https://smartzap.example'
+  fetchMock.mockImplementation(async () => new Response('{}', { status: 200 }))
 })
+const evoAuthKey = (i: string) => `whatsapp:evolution:webhook-auth:${i}`
+const getEvoAuth = (i: string) => {
+  const v = JSON.parse(store.get(evoAuthKey(i))!)
+  return typeof v === 'string' ? JSON.parse(v) : v
+}
 
 // ── C2 e A3: POST /api/whatsapp/provider ─────────────────────────────────────
 describe('POST /api/whatsapp/provider', async () => {
@@ -89,12 +96,12 @@ describe('POST /api/whatsapp/provider', async () => {
   })
 
   it('preserva segredos e campos só-servidor ao salvar pela UI', async () => {
-    setCfg('org_a', { ...base, evolutionUrl: 'http://evo', evolutionWebhookSecret: 's', evolutionWebhookSecretActive: true,
-      chatwootBotToken: 'cw', chatwootBotTokenActive: true, agentRouting: { default: 'x' }, chatwootTeamId: '3' })
-    await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo', chatwootBotToken: 'injetado' }))
+    setCfg('org_a', { ...base, evolutionUrl: 'http://evo',
+      chatwootBotToken: 'cw', chatwootBotTokenActiveIn: ['smartzap.example'], agentRouting: { default: 'x' }, chatwootTeamId: '3' })
+    await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo', chatwootBotToken: 'injetado', chatwootBotTokenActiveIn: [] }))
     const saved = getCfg('org_a')
-    expect(saved).toMatchObject({ evolutionWebhookSecret: 's', evolutionWebhookSecretActive: true,
-      chatwootBotToken: 'cw', chatwootBotTokenActive: true, agentRouting: { default: 'x' }, chatwootTeamId: '3' })
+    expect(saved).toMatchObject({
+      chatwootBotToken: 'cw', chatwootBotTokenActiveIn: ['smartzap.example'], agentRouting: { default: 'x' }, chatwootTeamId: '3' })
   })
 })
 
@@ -113,15 +120,26 @@ describe('POST /api/webhook', async () => {
   })
 
   it('Evolution: 1ª chamada com o segredo certo ativa; depois sem segredo dá 401 e não envia nada', async () => {
-    setCfg('org_a', { ...evoCfg, evolutionWebhookSecret: 'seg' })
+    setCfg('org_a', evoCfg)
+    store.set(evoAuthKey('inst_a'), JSON.stringify({ secret: 'seg' }))
     expect((await POST(req('/api/webhook?secret=seg', upsert))).status).toBe(200)
-    expect(getCfg('org_a').evolutionWebhookSecretActive).toBe(true)
+    expect(getEvoAuth('inst_a').activeIn).toEqual(['smartzap.example'])
     await flush()
     fetchMock.mockClear()
     expect((await POST(req('/api/webhook', upsert))).status).toBe(401)
     expect((await POST(req('/api/webhook?secret=errado', { ...upsert, event: 'messages.update', data: [] }))).status).toBe(401)
     await flush()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('Evolution: ativação feita no ambiente de teste não recusa nada na produção', async () => {
+    setCfg('org_a', evoCfg)
+    store.set(evoAuthKey('inst_a'), JSON.stringify({ secret: 'seg' }))
+    process.env.NEXT_PUBLIC_APP_URL = 'https://smartzap-teste.example'
+    await POST(req('/api/webhook?secret=seg', upsert))
+    expect(getEvoAuth('inst_a').activeIn).toEqual(['smartzap-teste.example'])
+    process.env.NEXT_PUBLIC_APP_URL = 'https://smartzap.example'
+    expect((await POST(req('/api/webhook', { ...upsert, data: { ...upsert.data, key: { ...upsert.data.key, id: 'm2' } } }))).status).toBe(200)
   })
 
   it('Evolution: status de instância que não é de nenhuma org é ignorado', async () => {
@@ -155,7 +173,7 @@ describe('POST /api/chatwoot-bot', async () => {
   it('token certo ativa; depois sem token dá 401', async () => {
     setCfg('org_a', cwCfg)
     expect((await POST(req('/api/chatwoot-bot?orgId=org_a&token=tok', msg))).status).toBe(200)
-    expect(getCfg('org_a').chatwootBotTokenActive).toBe(true)
+    expect(getCfg('org_a').chatwootBotTokenActiveIn).toEqual(['smartzap.example'])
     expect((await POST(req('/api/chatwoot-bot?orgId=org_a', { ...msg, id: 2 }))).status).toBe(401)
     expect((await POST(req('/api/chatwoot-bot?orgId=org_a&token=tox', { ...msg, id: 3 }))).status).toBe(401)
   })
@@ -163,7 +181,7 @@ describe('POST /api/chatwoot-bot', async () => {
   it('sem token ativo ainda aceita (transição)', async () => {
     setCfg('org_a', cwCfg)
     expect((await POST(req('/api/chatwoot-bot?orgId=org_a', msg))).status).toBe(200)
-    expect(getCfg('org_a').chatwootBotTokenActive).toBeUndefined()
+    expect(getCfg('org_a').chatwootBotTokenActiveIn).toBeUndefined()
   })
 })
 
@@ -189,5 +207,56 @@ describe('GET /api/webhook/info', async () => {
     expect((await (await GET()).json()).webhookToken).toBe('')
     currentUser = { organizationId: 'org_a', role: 'manager', isSuperAdmin: true }
     expect((await (await GET()).json()).webhookToken).toBe('verify-token')
+  })
+})
+
+// ── A1: GET /api/whatsapp/status regrava o webhook sempre com o segredo da instância ──
+describe('GET /api/whatsapp/status', async () => {
+  const { GET } = await import('@/app/api/whatsapp/status/route')
+  const webhookSetCalls = () => fetchMock.mock.calls.filter(c => String(c[0]).includes('/webhook/set/'))
+  beforeEach(() => {
+    process.env.EVOLUTION_WEBHOOK_BASE_URL = 'https://smartzap.example'
+    fetchMock.mockImplementation(async (url: unknown) => {
+      const u = String(url)
+      if (u.includes('/instance/connectionState/')) return new Response(JSON.stringify({ instance: { state: 'open' } }))
+      if (u.includes('/instance/fetchInstances')) return new Response('[]')
+      return new Response('{}')
+    })
+  })
+
+  it('super admin sem org (config global com instância de uma org) usa o segredo da instância', async () => {
+    currentUser = { organizationId: '', role: 'super_admin', isSuperAdmin: true }
+    setCfg('org_a', { type: 'evolution', evolutionUrl: 'http://evo', evolutionInstance: 'inst_a' })
+    store.set('whatsapp:provider:config', JSON.stringify({ type: 'evolution', evolutionUrl: 'http://evo', evolutionInstance: 'inst_a' }))
+    store.set(evoAuthKey('inst_a'), JSON.stringify({ secret: 'seg', activeIn: ['smartzap.example'] }))
+    await GET()
+    await flush()
+    const body = JSON.parse(webhookSetCalls()[0][1]!.body!)
+    expect(body.url).toBe('https://smartzap.example/api/webhook?secret=seg')
+    expect(body.webhook_by_events).toBe(false)
+  })
+
+  it('duas orgs com a mesma instância regravam com o mesmo segredo', async () => {
+    setCfg('org_a', { type: 'evolution', evolutionUrl: 'http://evo', evolutionInstance: 'inst_x' })
+    setCfg('org_b', { type: 'evolution', evolutionUrl: 'http://evo', evolutionInstance: 'inst_x' })
+    await GET()
+    currentUser = { organizationId: 'org_b', role: 'manager' }
+    await GET()
+    await flush()
+    const urls = webhookSetCalls().map(c => JSON.parse(c[1]!.body!).url)
+    expect(urls).toHaveLength(2)
+    expect(urls[0]).toContain('?secret=')
+    expect(urls[0]).toBe(urls[1])
+  })
+})
+
+describe('EvolutionProvider.configureWebhook', async () => {
+  const { EvolutionProvider } = await import('@/lib/whatsapp-provider/evolution')
+  it('devolve false quando a Evolution recusa (ex.: v2 com corpo v1)', async () => {
+    fetchMock.mockImplementation(async () => new Response('{"message":"bad"}', { status: 400 }))
+    expect(await new EvolutionProvider('http://evo', 'k', 'i').configureWebhook('https://app', 's')).toBe(false)
+  })
+  it('devolve true quando aceita', async () => {
+    expect(await new EvolutionProvider('http://evo', 'k', 'i').configureWebhook('https://app', 's')).toBe(true)
   })
 })

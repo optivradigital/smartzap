@@ -79,9 +79,9 @@ describe('isolamento WhatsApp por org', () => {
 
   it('updateProviderConfig grava só o patch, sem normalizar a URL salva', async () => {
     store.set('whatsapp:provider:config:org_u', JSON.stringify({ type: 'evolution', evolutionUrl: 'https://evolution.optivra.digital', evolutionInstance: 'x' }))
-    await updateProviderConfig('org_u', { evolutionWebhookSecretActive: true })
+    await updateProviderConfig('org_u', { chatwootBotToken: 't' })
     const saved = JSON.parse(JSON.parse(store.get('whatsapp:provider:config:org_u')!))
-    expect(saved).toEqual({ type: 'evolution', evolutionUrl: 'https://evolution.optivra.digital', evolutionInstance: 'x', evolutionWebhookSecretActive: true })
+    expect(saved).toEqual({ type: 'evolution', evolutionUrl: 'https://evolution.optivra.digital', evolutionInstance: 'x', chatwootBotToken: 't' })
   })
 
   it('findOrgByEvolutionInstance ignora configs meta com instância antiga', async () => {

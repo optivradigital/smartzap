@@ -22,15 +22,20 @@ describe('verifyMetaSignature (A1)', () => {
 })
 
 describe('checkSharedSecret (A1/A2)', () => {
+  beforeEach(() => { process.env.NEXT_PUBLIC_APP_URL = 'https://smartzap.example' })
+  const prod = ['smartzap.example']
   it('sem segredo ativo aceita em transição', () => {
     expect(checkSharedSecret(undefined, null, undefined)).toBe('transitional')
-    expect(checkSharedSecret('abc', 'errado', false)).toBe('transitional')
+    expect(checkSharedSecret('abc', 'errado', [])).toBe('transitional')
   })
   it('segredo certo ativa; depois só passa com ele', () => {
-    expect(checkSharedSecret('abc', 'abc', false)).toBe('activate')
-    expect(checkSharedSecret('abc', 'abc', true)).toBe('ok')
-    expect(checkSharedSecret('abc', null, true)).toBe('reject')
-    expect(checkSharedSecret('abc', 'abd', true)).toBe('reject')
+    expect(checkSharedSecret('abc', 'abc', [])).toBe('activate')
+    expect(checkSharedSecret('abc', 'abc', prod)).toBe('ok')
+    expect(checkSharedSecret('abc', null, prod)).toBe('reject')
+    expect(checkSharedSecret('abc', 'abd', prod)).toBe('reject')
+  })
+  it('ativação de outro ambiente (teste) não vale aqui', () => {
+    expect(checkSharedSecret('abc', null, ['smartzap-teste.example'])).toBe('transitional')
   })
 })
 

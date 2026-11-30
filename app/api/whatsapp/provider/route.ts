@@ -161,12 +161,7 @@ export async function POST(req: NextRequest) {
     chatwootAssigneeId: existing?.chatwootAssigneeId,
     agentRouting: existing?.agentRouting,
     chatwootBotToken: existing?.chatwootBotToken,
-    chatwootBotTokenActive: existing?.chatwootBotTokenActive,
-    // Segredo do webhook é por instância: trocar de instância recomeça a ativação
-    ...(existing?.evolutionInstance === body.evolutionInstance && {
-      evolutionWebhookSecret: existing?.evolutionWebhookSecret,
-      evolutionWebhookSecretActive: existing?.evolutionWebhookSecretActive,
-    }),
+    chatwootBotTokenActiveIn: existing?.chatwootBotTokenActiveIn,
   }
 
   await saveProviderConfig(configToSave, orgId)

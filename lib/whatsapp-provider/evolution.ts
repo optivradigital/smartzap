@@ -12,7 +12,7 @@ export class EvolutionProvider implements IWhatsAppProvider {
   constructor(
     private readonly baseUrl: string,   // ex: https://evolution.optivra.digital
     private readonly apiKey: string,
-    private readonly instance: string,  // ex: SmartZap
+    readonly instance: string,  // ex: SmartZap
   ) {}
 
   private get headers() {
@@ -224,27 +224,39 @@ export class EvolutionProvider implements IWhatsAppProvider {
     }
   }
 
-  /** Configure Evolution webhook to send events to the app */
-  async configureWebhook(appUrl: string, secret?: string): Promise<void> {
+  /**
+   * Configure Evolution webhook to send events to the app. Devolve true só se a Evolution aceitou.
+   * Corpo no formato v1; a v2 recusa (400) e nada muda — ver docs/seguranca-webhooks-ativacao.md.
+   * webhook_by_events: false — com true a v1 anexa o evento ao fim da URL (/api/webhook/messages-upsert),
+   * rota que não existe e que estragaria o ?secret=.
+   */
+  async configureWebhook(appUrl: string, secret?: string): Promise<boolean> {
     const base = `${appUrl.replace(/\/$/, '')}/api/webhook`
     const webhookUrl = secret ? `${base}?secret=${encodeURIComponent(secret)}` : base
     try {
-      await fetch(
+      const res = await fetch(
         `${this.baseUrl}/webhook/set/${this.instance}`,
         {
           method: 'POST',
           headers: this.headers,
           body: JSON.stringify({
             url: webhookUrl,
-            webhook_by_events: true,
+            webhook_by_events: false,
             webhook_base64: false,
             events: ['MESSAGES_UPDATE', 'MESSAGES_UPSERT', 'CONNECTION_UPDATE'],
           }),
         }
       )
-      console.log(`[Evolution] Webhook configured → ${base}${secret ? ' (com segredo)' : ''}`)
+      if (!res.ok) {
+        const body = await res.text().catch(() => '')
+        console.warn(`[Evolution] webhook/set recusado (${this.instance}) ${res.status}: ${body.slice(0, 200)}${secret ? ' — [seg][A1] segredo NÃO gravado na Evolution' : ''}`)
+        return false
+      }
+      console.log(`[Evolution] Webhook configured (${this.instance}) → ${base}${secret ? ' (com segredo)' : ''}`)
+      return true
     } catch (e) {
       console.warn('[Evolution] configureWebhook failed (non-fatal):', e)
+      return false
     }
   }
 

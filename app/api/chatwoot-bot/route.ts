@@ -13,7 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { loadProviderConfig, updateProviderConfig } from '@/lib/whatsapp-provider/factory'
 import type { ProviderConfig } from '@/lib/whatsapp-provider/types'
-import { checkSharedSecret, warnOnce } from '@/lib/webhook-auth'
+import { checkSharedSecret, envId, warnOnce } from '@/lib/webhook-auth'
 import { resolveGptMakerCreds } from '@/lib/gptmaker-credentials'
 import { redis } from '@/lib/redis'
 
@@ -170,15 +170,15 @@ export async function POST(request: NextRequest) {
     const result = checkSharedSecret(
       orgConfig.chatwootBotToken,
       request.nextUrl.searchParams.get('token'),
-      orgConfig.chatwootBotTokenActive
+      orgConfig.chatwootBotTokenActiveIn
     )
     if (result === 'reject') {
       console.warn(`[seg][A2] chatwoot-bot recusado: token ausente/errado (org ${orgId})`)
       return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 })
     }
     if (result === 'activate') {
-      await updateProviderConfig(orgId, { chatwootBotTokenActive: true })
-      console.log(`[seg][A2] token do chatwoot-bot ATIVADO para a org ${orgId}`)
+      await updateProviderConfig(orgId, { chatwootBotTokenActiveIn: [...(orgConfig.chatwootBotTokenActiveIn || []), envId()] })
+      console.log(`[seg][A2] token do chatwoot-bot ATIVADO para a org ${orgId} neste ambiente (${envId()})`)
     }
     if (result === 'transitional') {
       warnOnce(`cw:${orgId}`, `[seg][A2] chatwoot-bot da org ${orgId} sem token ativo — aceitando (proteção INATIVA). Ver docs/seguranca-webhooks-ativacao.md`)

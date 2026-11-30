@@ -9,6 +9,7 @@ import { EvolutionProvider } from "./evolution";
 import type { IWhatsAppProvider, ProviderConfig, WhatsAppProviderType } from "./types";
 import { getWhatsAppCredentials, saveWhatsAppCredentials } from "@/lib/whatsapp-credentials";
 import { redis } from "@/lib/redis";
+import { envId, newWebhookSecret } from "@/lib/webhook-auth";
 
 // ── Keys (per-org) ────────────────────────────────────────────────────────────
 
@@ -106,6 +107,32 @@ export async function loadProviderConfig(
   } catch {
     return null;
   }
+}
+
+// ── Segredo do webhook da Evolution (achado A1) ───────────────────────────────
+// Por INSTÂNCIA, não por org: o webhook é da instância, então super admin sem org (config global)
+// e duas orgs com a mesma instância regravam o webhook com o mesmo segredo.
+export type EvolutionWebhookAuth = { secret: string; activeIn?: string[] };
+const evoWebhookKey = (instance: string) => `whatsapp:evolution:webhook-auth:${instance}`;
+
+export async function getEvolutionWebhookAuth(instance: string): Promise<EvolutionWebhookAuth | null> {
+  const raw = await redis.get(evoWebhookKey(instance));
+  if (!raw) return null;
+  return (typeof raw === "string" ? JSON.parse(raw) : raw) as EvolutionWebhookAuth;
+}
+
+export async function ensureEvolutionWebhookSecret(instance: string): Promise<string> {
+  const existing = await getEvolutionWebhookAuth(instance);
+  if (existing?.secret) return existing.secret;
+  await redis.set(evoWebhookKey(instance), JSON.stringify({ secret: newWebhookSecret() }), { nx: true });
+  return (await getEvolutionWebhookAuth(instance))!.secret;
+}
+
+export async function activateEvolutionWebhookSecret(instance: string): Promise<void> {
+  const auth = await getEvolutionWebhookAuth(instance);
+  if (!auth) return;
+  const activeIn = [...new Set([...(auth.activeIn || []), envId()])];
+  await redis.set(evoWebhookKey(instance), JSON.stringify({ ...auth, activeIn }));
 }
 
 /** Grava só os campos de `patch` na config crua da org (sem as normalizações de loadProviderConfig). */
