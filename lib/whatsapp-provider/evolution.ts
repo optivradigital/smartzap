@@ -225,8 +225,9 @@ export class EvolutionProvider implements IWhatsAppProvider {
   }
 
   /** Configure Evolution webhook to send events to the app */
-  async configureWebhook(appUrl: string): Promise<void> {
-    const webhookUrl = `${appUrl.replace(/\/$/, '')}/api/webhook`
+  async configureWebhook(appUrl: string, secret?: string): Promise<void> {
+    const base = `${appUrl.replace(/\/$/, '')}/api/webhook`
+    const webhookUrl = secret ? `${base}?secret=${encodeURIComponent(secret)}` : base
     try {
       await fetch(
         `${this.baseUrl}/webhook/set/${this.instance}`,
@@ -241,7 +242,7 @@ export class EvolutionProvider implements IWhatsAppProvider {
           }),
         }
       )
-      console.log(`[Evolution] Webhook configured → ${webhookUrl}`)
+      console.log(`[Evolution] Webhook configured → ${base}${secret ? ' (com segredo)' : ''}`)
     } catch (e) {
       console.warn('[Evolution] configureWebhook failed (non-fatal):', e)
     }

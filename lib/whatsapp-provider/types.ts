@@ -30,6 +30,10 @@ export interface ProviderConfig {
   evolutionUrl?: string
   evolutionApiKey?: string
   evolutionInstance?: string
+  // Segredo do webhook da Evolution (?secret= na URL); só servidor, nunca vai para a UI.
+  // Active = já chegou uma requisição com o segredo, então as sem segredo passam a ser recusadas.
+  evolutionWebhookSecret?: string
+  evolutionWebhookSecretActive?: boolean
   // GPT Maker integration
   gptmakerAgentId?: string
   gptmakerJwtToken?: string
@@ -47,6 +51,9 @@ export interface ProviderConfig {
   chatwootApiTokenSaved?: boolean
   chatwootApiTokenPreview?: string
   chatwootInboxId?: string
+  // Token da URL do Agent Bot (?token=); mesma regra de ativação do segredo da Evolution
+  chatwootBotToken?: string
+  chatwootBotTokenActive?: boolean
   chatwootTeamId?: string
   chatwootAssigneeId?: string  // Chatwoot agent ID to assign when humanizing (e.g. Mariane)
   // Agent routing map: { default: rockyId, constansa: constansaId, demi: demiId, ... }

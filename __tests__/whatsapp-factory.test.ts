@@ -10,7 +10,7 @@ vi.mock('@/lib/redis', () => ({
   },
 }))
 
-import { loadProviderConfig, createWhatsAppProvider, findOrgByEvolutionInstance } from '@/lib/whatsapp-provider/factory'
+import { loadProviderConfig, createWhatsAppProvider, findOrgByEvolutionInstance, isSharedEvolutionUrl, updateProviderConfig } from '@/lib/whatsapp-provider/factory'
 
 beforeEach(() => {
   store.clear()
@@ -51,6 +51,37 @@ describe('isolamento WhatsApp por org', () => {
   it('sem org (legado) ainda usa o .env', async () => {
     const p = await createWhatsAppProvider(null)
     expect(p.type).toBe('evolution')
+  })
+
+  it('C2: URL externa sem chave própria nunca recebe a EVOLUTION_API_KEY', async () => {
+    store.set('whatsapp:provider:config:org_atk', JSON.stringify({ type: 'evolution', evolutionUrl: 'https://atacante.example', evolutionInstance: 'x' }))
+    expect((await loadProviderConfig('org_atk'))?.evolutionUrl).toBe('http://evo')
+    const p = await createWhatsAppProvider('org_atk') as unknown as { baseUrl: string; apiKey: string }
+    expect(p.baseUrl).toBe('http://evo')
+    expect(p.apiKey).toBe('k')
+  })
+
+  it('C2: URL externa com chave própria continua valendo', async () => {
+    store.set('whatsapp:provider:config:org_own', JSON.stringify({ type: 'evolution', evolutionUrl: 'https://evo.cliente.example', evolutionApiKey: 'propria', evolutionInstance: 'x' }))
+    const p = await createWhatsAppProvider('org_own') as unknown as { baseUrl: string; apiKey: string }
+    expect(p.baseUrl).toBe('https://evo.cliente.example')
+    expect(p.apiKey).toBe('propria')
+  })
+
+  it('C2: URL pública da Evolution sem chave própria continua funcionando (vai para a interna)', async () => {
+    process.env.EVOLUTION_PUBLIC_URL = 'https://evolution.optivra.digital'
+    store.set('whatsapp:provider:config:org_pub', JSON.stringify({ type: 'evolution', evolutionUrl: 'https://evolution.optivra.digital', evolutionInstance: 'x' }))
+    expect(isSharedEvolutionUrl('https://evolution.optivra.digital/')).toBe(true)
+    expect(isSharedEvolutionUrl('https://atacante.example')).toBe(false)
+    const p = await createWhatsAppProvider('org_pub') as unknown as { baseUrl: string }
+    expect(p.baseUrl).toBe('http://evo')
+  })
+
+  it('updateProviderConfig grava só o patch, sem normalizar a URL salva', async () => {
+    store.set('whatsapp:provider:config:org_u', JSON.stringify({ type: 'evolution', evolutionUrl: 'https://evolution.optivra.digital', evolutionInstance: 'x' }))
+    await updateProviderConfig('org_u', { evolutionWebhookSecretActive: true })
+    const saved = JSON.parse(JSON.parse(store.get('whatsapp:provider:config:org_u')!))
+    expect(saved).toEqual({ type: 'evolution', evolutionUrl: 'https://evolution.optivra.digital', evolutionInstance: 'x', evolutionWebhookSecretActive: true })
   })
 
   it('findOrgByEvolutionInstance ignora configs meta com instância antiga', async () => {

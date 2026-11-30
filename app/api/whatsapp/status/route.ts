@@ -8,6 +8,7 @@ import { createWhatsAppProvider } from '@/lib/whatsapp-provider/factory'
 import { requireManager } from '@/lib/role-guard'
 import { getCurrentUser } from '@/lib/clerk-auth'
 import { EvolutionProvider } from '@/lib/whatsapp-provider/evolution'
+import { newWebhookSecret } from '@/lib/webhook-auth'
 
 export async function GET() {
   const { error: authError } = await requireManager()
@@ -18,7 +19,7 @@ export async function GET() {
     const orgId = user?.organizationId
 
     // If org has no credentials saved, check env vars before giving up
-    const { loadProviderConfig, isOrgScoped } = await import('@/lib/whatsapp-provider/factory')
+    const { loadProviderConfig, isOrgScoped, updateProviderConfig } = await import('@/lib/whatsapp-provider/factory')
     const config = await loadProviderConfig(orgId)
     // Org sem config própria nunca herda o número do .env/de outra org
     const { getWhatsAppCredentials } = await import('@/lib/whatsapp-credentials')
@@ -41,7 +42,13 @@ export async function GET() {
       // EVOLUTION_WEBHOOK_BASE_URL: ambiente de teste mantém os webhooks apontando pra produção
       const appUrl = process.env.EVOLUTION_WEBHOOK_BASE_URL || process.env.NEXT_PUBLIC_APP_URL
       if (appUrl) {
-        provider.configureWebhook(appUrl).catch(() => {})
+        // A1: segredo por instância na URL do webhook (ativa sozinho quando a 1ª mensagem com ele chegar)
+        let secret = config?.evolutionWebhookSecret
+        if (!secret && isOrgScoped(orgId) && config?.type === 'evolution') {
+          secret = newWebhookSecret()
+          await updateProviderConfig(orgId, { evolutionWebhookSecret: secret })
+        }
+        provider.configureWebhook(appUrl, secret).catch(() => {})
       }
     }
 

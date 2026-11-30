@@ -55,6 +55,12 @@ export function toInternalEvolutionUrl(url?: string): string | undefined {
   return url;
 }
 
+/** URL (pública ou interna) da Evolution compartilhada, a única que pode receber EVOLUTION_API_KEY. */
+export function isSharedEvolutionUrl(url?: string): boolean {
+  const internal = process.env.EVOLUTION_API_URL?.replace(/\/+$/, "");
+  return !!url && !!internal && toInternalEvolutionUrl(url)!.replace(/\/+$/, "") === internal;
+}
+
 // ── Persistência ──────────────────────────────────────────────────────────────
 
 export async function saveProviderConfig(
@@ -90,10 +96,28 @@ export async function loadProviderConfig(
       typeof raw === "string" ? raw : JSON.stringify(raw)
     ) as ProviderConfig;
     config.evolutionUrl = toInternalEvolutionUrl(config.evolutionUrl);
+    // Sem chave própria, os chamadores completam com EVOLUTION_API_KEY (global): nunca mandá-la
+    // para uma URL escolhida pela org (achado C2) — força a Evolution compartilhada.
+    if (config.evolutionUrl && !config.evolutionApiKey && !isSharedEvolutionUrl(config.evolutionUrl)) {
+      console.warn(`[seg][C2] org ${orgId}: evolutionUrl externa sem chave própria — usando EVOLUTION_API_URL`);
+      config.evolutionUrl = process.env.EVOLUTION_API_URL;
+    }
     return config;
   } catch {
     return null;
   }
+}
+
+/** Grava só os campos de `patch` na config crua da org (sem as normalizações de loadProviderConfig). */
+export async function updateProviderConfig(
+  orgId: string,
+  patch: Partial<ProviderConfig>
+): Promise<void> {
+  const key = providerConfigKey(orgId);
+  const raw = await redis.get(key);
+  if (!raw) return;
+  const config = JSON.parse(typeof raw === "string" ? raw : JSON.stringify(raw));
+  await redis.set(key, JSON.stringify({ ...config, ...patch }));
 }
 
 // ── Factory ───────────────────────────────────────────────────────────────────
