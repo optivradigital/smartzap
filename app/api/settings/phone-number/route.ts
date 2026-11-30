@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAnyUser } from '@/lib/role-guard'
 
 export async function POST(request: NextRequest) {
+  const { error: authError } = await requireAnyUser()
+  if (authError) return authError
   const { phoneNumberId, accessToken } = await request.json()
 
   if (!phoneNumberId || !accessToken) {

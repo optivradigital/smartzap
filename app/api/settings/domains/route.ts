@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAnyUser } from '@/lib/role-guard'
 import { headers } from 'next/headers'
 
 // GET - Detect available domains for webhook configuration
 export async function GET(request: NextRequest) {
+  const { error: authError } = await requireAnyUser()
+  if (authError) return authError
   const headersList = await headers()
 
   // Collect all possible domains

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAnyUser } from '@/lib/role-guard'
 import { z } from 'zod'
 import { validateBody, formatZodErrors } from '@/lib/api-validation'
 import { ai, generateText, generateJSON } from '@/lib/ai'
@@ -321,6 +322,8 @@ async function generateWithLegacyPrompt(
 // ============================================================================
 
 export async function POST(request: NextRequest) {
+  const { error: authError } = await requireAnyUser()
+  if (authError) return authError
   try {
     const body = await request.json()
     console.log('[API ROUTE] Received Body:', JSON.stringify(body, null, 2));

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { redis, isRedisAvailable } from '@/lib/redis'
 import { getWhatsAppCredentials, getCredentialsSource } from '@/lib/whatsapp-credentials'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { getCurrentUser } from '@/lib/clerk-auth'
 
 // Build Vercel dashboard URL dynamically from environment
 function getVercelDashboardUrl(): string | null {
@@ -215,10 +216,19 @@ export async function GET() {
     result.overall = 'degraded'
   }
 
+  // Rota pública (checagem do deploy): número do WhatsApp global e erros internos só para o super admin
+  const user = await getCurrentUser()
+  if (!user?.isSuperAdmin) {
+    for (const service of Object.values(result.services) as { message?: string; phoneNumber?: string }[]) {
+      delete service.message
+      delete service.phoneNumber
+    }
+  }
+
   return NextResponse.json(result, {
     headers: {
-      // Cache no CDN por 30s
-      'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
+      // A resposta muda conforme quem chama: não pode ficar em cache compartilhado
+      'Cache-Control': 'private, max-age=30',
     },
   })
 }

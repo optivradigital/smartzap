@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { redis, isRedisAvailable } from '@/lib/redis'
 import { getWhatsAppCredentials, getCredentialsSource } from '@/lib/whatsapp-credentials'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { requireSuperAdmin } from '@/lib/role-guard'
 
 /**
  * GET /api/system
@@ -120,7 +121,10 @@ function buildVercelDashboardUrl(): string | null {
 
 // === MAIN HANDLER ===
 
+// Uso somado de todas as empresas e dados do WhatsApp global: só super admin
 export async function GET() {
+  const { error: authError } = await requireSuperAdmin()
+  if (authError) return authError
   const startTime = Date.now()
 
   // Initialize response structure
@@ -700,7 +704,7 @@ export async function GET() {
 
   return NextResponse.json(response, {
     headers: {
-      'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
+      'Cache-Control': 'private, max-age=30',
       'X-Response-Time': `${Date.now() - startTime}ms`,
     },
   })
