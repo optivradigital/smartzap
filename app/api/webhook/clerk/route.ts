@@ -23,6 +23,7 @@ export const dynamic = 'force-dynamic'
 interface ClerkEmailAddress {
   email_address: string
   id: string
+  verification: { status: string } | null
 }
 
 interface ClerkUserPayload {
@@ -40,6 +41,15 @@ function getPrimaryEmail(payload: ClerkUserPayload): string {
     (e) => e.id === payload.primary_email_address_id
   )
   return primary?.email_address ?? payload.email_addresses[0]?.email_address ?? ''
+}
+
+// Mesma regra do login (lib/clerk-auth.ts): só o e-mail principal VERIFICADO liga uma linha
+// existente a um clerk_user_id; sem isso, qualquer um com o e-mail alheio assumiria a conta.
+function getVerifiedPrimaryEmail(payload: ClerkUserPayload): string | null {
+  const primary = payload.email_addresses.find(
+    (e) => e.id === payload.primary_email_address_id
+  )
+  return primary?.verification?.status === 'verified' ? primary.email_address.toLowerCase() : null
 }
 
 function getFullName(payload: ClerkUserPayload): string {
@@ -102,6 +112,13 @@ export async function POST(req: NextRequest) {
       const email = getPrimaryEmail(data)
       const name = getFullName(data)
 
+      const { data: linked } = await supabase
+        .from('smartzap_users')
+        .select('id')
+        .eq('clerk_user_id', data.id)
+        .maybeSingle()
+      if (linked) return NextResponse.json({ received: true })
+
       const { data: existing } = await supabase
         .from('smartzap_users')
         .select('id')
@@ -144,24 +161,26 @@ export async function POST(req: NextRequest) {
           console.log(`[clerk-webhook] Usuário + org criados: ${email}`)
         }
       } else {
-        await supabase
-          .from('smartzap_users')
-          .update({ clerk_user_id: data.id })
-          .eq('email', email.toLowerCase())
-          .is('clerk_user_id', null)
+        const verifiedEmail = getVerifiedPrimaryEmail(data)
+        if (verifiedEmail) {
+          await supabase
+            .from('smartzap_users')
+            .update({ clerk_user_id: data.id })
+            .eq('email', verifiedEmail)
+            .is('clerk_user_id', null)
+        }
         console.log(`[clerk-webhook] Usuário já existe: ${email}`)
       }
     }
 
     if (type === 'user.updated') {
-      const email = getPrimaryEmail(data)
       const name = getFullName(data)
 
-      if (email && name) {
+      if (name) {
         await supabase
           .from('smartzap_users')
           .update({ name })
-          .eq('email', email.toLowerCase())
+          .eq('clerk_user_id', data.id)
       }
     }
 
