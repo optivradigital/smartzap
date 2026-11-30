@@ -6,7 +6,7 @@ const m = vi.hoisted(() => ({
   linked: null as { id: string } | null,
   existing: null as { id: string } | null,
   lookupError: null as { message: string } | null,
-  insertError: {} as Record<string, { message: string }>,
+  insertError: {} as Record<string, { message: string; code?: string }>,
   insert: vi.fn(),
   remove: vi.fn(),
   update: vi.fn(),
@@ -100,6 +100,14 @@ describe('webhook Clerk: user.created', () => {
     expect((await userCreated()).status).toBe(500)
     expect(insertedTables()).toEqual(['organizations', 'smartzap_users'])
     expect(m.remove).toHaveBeenCalledWith('organizations', 'id', 'org_db')
+  })
+
+  it('e-mail/clerk_user_id duplicado no meio do caminho: 200 sem empresa órfã, liga a linha existente', async () => {
+    m.insertError = { smartzap_users: { message: 'duplicate key', code: '23505' } }
+    expect((await userCreated()).status).toBe(200)
+    expect(m.remove).toHaveBeenCalledWith('organizations', 'id', 'org_db')
+    expect(m.update).toHaveBeenCalledWith('smartzap_users', { clerk_user_id: 'user_123456' }, 'email', 'ana@exemplo.com')
+    expect(m.is).toHaveBeenCalledWith('clerk_user_id', null)
   })
 
   it('falha ao criar a empresa responde 500 e não cria usuário sem empresa', async () => {

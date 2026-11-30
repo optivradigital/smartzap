@@ -50,6 +50,18 @@ function getVerifiedPrimaryEmail(payload: ClerkUserPayload): string | null {
   return primary?.verification?.status === 'verified' ? primary.email_address.toLowerCase() : null
 }
 
+/** Linha que já existe com o e-mail: só liga o clerk_user_id se o e-mail principal for verificado. */
+async function linkExistingUser(payload: ClerkUserPayload): Promise<void> {
+  const verifiedEmail = getVerifiedPrimaryEmail(payload)
+  if (!verifiedEmail) return
+  const { error } = await supabase
+    .from('smartzap_users')
+    .update({ clerk_user_id: payload.id })
+    .eq('email', verifiedEmail)
+    .is('clerk_user_id', null)
+  if (error) throw error
+}
+
 function getFullName(payload: ClerkUserPayload): string {
   const parts = [payload.first_name, payload.last_name].filter(Boolean)
   return parts.join(' ') || ''
@@ -141,19 +153,16 @@ export async function POST(req: NextRequest) {
           // sem deixar empresa órfã duplicada
           const { error: undoError } = await supabase.from('organizations').delete().eq('id', org.id)
           if (undoError) console.error(`[clerk-webhook] Empresa órfã ${org.id} não removida:`, undoError.message)
-          throw error
+          // Duplicado (e-mail ou clerk_user_id gravado por outra entrega/convite no meio do caminho):
+          // reenviar daria o mesmo erro para sempre; trata como "usuário já existe"
+          if (error.code !== '23505') throw error
+          await linkExistingUser(data)
+          console.log(`[clerk-webhook] Usuário criado em paralelo, tratado como existente: ${email}`)
+          return NextResponse.json({ received: true })
         }
         console.log(`[clerk-webhook] Usuário + org criados: ${email}`)
       } else {
-        const verifiedEmail = getVerifiedPrimaryEmail(data)
-        if (verifiedEmail) {
-          const { error } = await supabase
-            .from('smartzap_users')
-            .update({ clerk_user_id: data.id })
-            .eq('email', verifiedEmail)
-            .is('clerk_user_id', null)
-          if (error) throw error
-        }
+        await linkExistingUser(data)
         console.log(`[clerk-webhook] Usuário já existe: ${email}`)
       }
     }

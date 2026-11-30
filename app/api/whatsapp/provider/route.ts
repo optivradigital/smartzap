@@ -130,10 +130,10 @@ export async function POST(req: NextRequest) {
     if (!isSharedEvolutionUrl(body.evolutionUrl) && !(await isPublicUrl(body.evolutionUrl))) {
       return NextResponse.json({ error: 'URL da Evolution inválida: use um endereço http(s) público (endereços internos não são aceitos).' }, { status: 400 })
     }
-    // Com a chave global, uma instância que já existe na Evolution compartilhada e não é desta org
-    // (ex.: usada só pelo Make) seria tomada por ela. Instância nova continua livre (é criada no QR);
-    // vincular uma existente fica com o super admin.
-    if (!body.evolutionApiKey && !guardUser.isSuperAdmin) {
+    // Na Evolution compartilhada, instância que já existe e não é desta org (ex.: usada só pelo Make)
+    // seria tomada por ela — com ou sem chave: com chave inventada a org vira "dona" no Redis e recebe
+    // os eventos. Instância nova continua livre (é criada no QR); vincular existente é do super admin.
+    if (isSharedEvolutionUrl(body.evolutionUrl) && !guardUser.isSuperAdmin) {
       const current = await loadProviderConfig(orgId)
       const isOwn = current?.type === 'evolution' && current.evolutionInstance === body.evolutionInstance
       if (!isOwn) {
@@ -141,7 +141,7 @@ export async function POST(req: NextRequest) {
         if (exists !== false) {
           return NextResponse.json({
             error: exists
-              ? 'Essa instância já existe no servidor. Escolha outro nome ou peça ao suporte para vinculá-la.'
+              ? 'Essa instância já existe no servidor e não está vinculada a esta empresa. Escolha outro nome ou peça ao super admin para vinculá-la (inclusive para reconectar um número que foi desconectado ou trocado de instância).'
               : 'Não foi possível verificar a instância na Evolution. Tente de novo em instantes.',
           }, { status: exists ? 409 : 503 })
         }

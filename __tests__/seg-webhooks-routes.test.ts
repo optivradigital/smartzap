@@ -124,13 +124,23 @@ describe('POST /api/whatsapp/provider', async () => {
     expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo' }))).status).toBe(200)
   })
 
-  it('a org regrava a própria instância e quem tem chave própria não é consultado', async () => {
+  it('a org regrava a própria instância; chave na Evolution compartilhada não pula a checagem', async () => {
     instanceState(200)
     setCfg('org_a', { ...base, evolutionUrl: 'http://evo' })
     expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo' }))).status).toBe(200)
     setCfg('org_a', { type: 'meta', evolutionInstance: 'inst_a' }) // config Meta com instância antiga não conta
     expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo' }))).status).toBe(409)
-    expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo', evolutionApiKey: 'propria' }))).status).toBe(200)
+    // chave inventada na Evolution compartilhada não pula a checagem (pública ou interna)
+    for (const evolutionUrl of ['http://evo', 'https://evolution.optivra.digital']) {
+      const res = await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl, evolutionApiKey: 'inventada' }))
+      expect(res.status, evolutionUrl).toBe(409)
+      expect((await res.json()).error).toMatch(/super admin/)
+    }
+    expect(getCfg('org_a').type).toBe('meta')
+    // servidor próprio com chave própria não é consultado
+    fetchMock.mockClear()
+    expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'https://evo.cliente.example', evolutionApiKey: 'propria' }))).status).toBe(200)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('Evolution fora do ar na checagem: 503, não salva', async () => {
