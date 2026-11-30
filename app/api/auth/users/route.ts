@@ -1,13 +1,13 @@
 /**
  * User Management API
  * GET:    list users (super_admin: all; manager: own org only)
- * POST:   create user (manager: own org / user role only; super_admin: any org & role)
+ * POST:   invite user (manager: own org / user role only; super_admin: any org & role)
  * DELETE: delete user (manager: own org users only; super_admin: any)
  * PATCH:  update password (manager: own org; super_admin: any)
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getCurrentUser, deleteUser, updateUserPassword, hashPassword } from '@/lib/multi-user-auth'
+import { deleteUser, updateUserPassword } from '@/lib/multi-user-auth'
 import { requireManager } from '@/lib/role-guard'
 import { supabase } from '@/lib/supabase'
 import { clerkClient } from '@clerk/nextjs/server'
@@ -42,16 +42,13 @@ export async function POST(request: NextRequest) {
   if (error) return error
 
   const body = await request.json()
-  const { email, password, name, role, organizationId } = body
+  const { email, name, role, organizationId } = body
 
-  if (!email || !password) {
-    return NextResponse.json({ error: 'email e password são obrigatórios' }, { status: 400 })
+  if (!email || typeof email !== 'string') {
+    return NextResponse.json({ error: 'email é obrigatório' }, { status: 400 })
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return NextResponse.json({ error: 'E-mail inválido' }, { status: 400 })
-  }
-  if (password.length < 6) {
-    return NextResponse.json({ error: 'Senha deve ter pelo menos 6 caracteres' }, { status: 400 })
   }
 
   // Determine target org
@@ -81,14 +78,13 @@ export async function POST(request: NextRequest) {
 
   if (existing) return NextResponse.json({ error: 'E-mail já cadastrado' }, { status: 400 })
 
-  const passwordHash = hashPassword(password)
   const now = new Date().toISOString()
 
   const { data: newUser, error: insertError } = await supabase
     .from('smartzap_users')
     .insert({
       email: email.toLowerCase().trim(),
-      password_hash: passwordHash,
+      password_hash: '',
       name: (name || '').trim(),
       role: targetRole,
       organization_id: targetOrgId,
@@ -103,20 +99,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Erro ao criar usuário' }, { status: 500 })
   }
 
-  // Criar no Clerk para que o usuário consiga fazer login
+  // Convite do Clerk em vez de criar a conta com senha: só o dono do e-mail ativa o acesso. O Clerk
+  // é compartilhado com o ExeQ, e uma conta criada aqui com senha conhecida valeria lá também.
+  // A linha fica sem clerk_user_id; o webhook user.created (ou o 1º login) faz a ligação.
   try {
     const client = await clerkClient()
-    const clerkUser = await client.users.createUser({
-      emailAddress: [email.toLowerCase().trim()],
-      password,
-      firstName: (name || '').trim() || undefined,
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3002'
+    await client.invitations.createInvitation({
+      emailAddress: email.toLowerCase().trim(),
+      redirectUrl: `${appUrl}/signup`,
+      notify: true,
     })
-    await supabase
-      .from('smartzap_users')
-      .update({ clerk_user_id: clerkUser.id })
-      .eq('id', newUser.id)
   } catch (clerkError: unknown) {
-    console.error('[users/POST] Erro ao criar usuário no Clerk:', clerkError)
+    console.error('[users/POST] Erro ao convidar usuário no Clerk:', clerkError)
     // Reverter insert no Supabase para manter consistência
     await supabase.from('smartzap_users').delete().eq('id', newUser.id)
     // Extrair mensagem do erro do Clerk
