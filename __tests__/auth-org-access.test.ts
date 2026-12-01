@@ -61,14 +61,14 @@ beforeEach(() => {
   ]
 })
 
-describe('getCurrentUser com Clerk compartilhado (ExeQ)', () => {
+describe('getCurrentUser: sessão Clerk não basta', () => {
   it('acha o usuário pelo clerk_user_id', async () => {
     login('user_ana', 'ana@a.com')
     expect((await getCurrentUser())?.organizationId).toBe('org_a')
   })
 
-  it('usuário do ExeQ (sem linha no SmartZap) não entra', async () => {
-    login('user_exeq', 'alguem@forma.com')
+  it('usuário Clerk sem linha no SmartZap não entra', async () => {
+    login('user_sem_linha', 'alguem@exemplo.com')
     expect(await getCurrentUser()).toBeNull()
   })
 
@@ -136,7 +136,7 @@ describe('posse por empresa', () => {
       { id: 'c_null', organization_id: null },
     ]
 
-    login('user_exeq', 'alguem@forma.com')
+    login('user_sem_linha', 'alguem@exemplo.com')
     expect((await requireOrgRecord('bot_conversations', 'c_a')).error?.status).toBe(401)
 
     login('user_ana', 'ana@a.com')

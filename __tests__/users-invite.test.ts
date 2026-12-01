@@ -40,7 +40,7 @@ import { POST } from '@/app/api/auth/users/route'
 const post = () =>
   POST(new NextRequest('http://x/api/auth/users', {
     method: 'POST',
-    body: JSON.stringify({ email: 'Pessoa@Forma.com', name: 'Pessoa', role: 'user' }),
+    body: JSON.stringify({ email: 'Pessoa@Exemplo.com', name: 'Pessoa', role: 'user' }),
   }))
 
 beforeEach(() => {
@@ -54,11 +54,11 @@ describe('POST /api/auth/users (convite)', () => {
   it('convite enviado: cria a linha na empresa do manager', async () => {
     const res = await post()
     expect(res.status).toBe(201)
-    expect(rows[0]).toMatchObject({ email: 'pessoa@forma.com', organization_id: 'org_a', password_hash: '' })
+    expect(rows[0]).toMatchObject({ email: 'pessoa@exemplo.com', organization_id: 'org_a', password_hash: '' })
   })
 
-  it('e-mail já tem conta no Clerk (ex.: ExeQ): recusa e apaga a linha', async () => {
-    existingUsers = [{ id: 'user_exeq' }]
+  it('e-mail já tem conta no Clerk: recusa e apaga a linha', async () => {
+    existingUsers = [{ id: 'user_existente' }]
     const res = await post()
     expect(res.status).toBe(422)
     expect((await res.json()).error).toMatch(/já tem conta/)

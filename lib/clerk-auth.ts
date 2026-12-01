@@ -14,9 +14,9 @@ type ClerkIdentity = {
 const USER_COLUMNS = 'id, email, name, role, organization_id, is_super_admin'
 
 /**
- * Linha de smartzap_users do usuário Clerk. A instância Clerk é compartilhada com o ExeQ, então
- * sessão válida não basta: só entra quem tem linha ligada a este clerk_user_id. Linha antiga sem
- * clerk_user_id é achada pelo e-mail principal VERIFICADO e ligada a este id na hora.
+ * Linha de smartzap_users do usuário Clerk. Sessão válida não basta: só entra quem tem linha
+ * ligada a este clerk_user_id. Linha antiga sem clerk_user_id é achada pelo e-mail principal
+ * VERIFICADO e ligada a este id na hora.
  */
 export async function findSmartZapUserRow(clerkUser: ClerkIdentity) {
   const { data: byId } = await supabase

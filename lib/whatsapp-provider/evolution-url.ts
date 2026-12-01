@@ -1,7 +1,7 @@
 /**
- * Para onde o servidor pode chamar uma Evolution API.
+ * Para onde o servidor pode chamar uma Evolution API (e o Chatwoot da empresa).
  * - Compartilhada (EVOLUTION_API_URL / EVOLUTION_PUBLIC_URL): fetch normal; pode ser interna.
- * - Própria da empresa: só endereço público (anti-SSRF), sem seguir redirect.
+ * - Própria da empresa (Evolution ou Chatwoot): só endereço público (anti-SSRF), sem seguir redirect.
  */
 
 import { lookup as dnsLookup } from "node:dns";
@@ -47,10 +47,10 @@ export function isPublicIp(ip: string): boolean {
   return family === 6 && globalV6.check(ip, "ipv6") && !reserved.check(ip, "ipv6");
 }
 
-const BLOCKED_MSG = "Endereço da Evolution não permitido: use um servidor http(s) público.";
+const BLOCKED_MSG = "Endereço externo não permitido: use um servidor http(s) público.";
 
 function blocked(reason: string): Error {
-  console.warn(`[seg][SSRF] chamada à Evolution bloqueada: ${reason}`);
+  console.warn(`[seg][SSRF] chamada externa bloqueada: ${reason}`);
   return new Error(BLOCKED_MSG);
 }
 
@@ -89,7 +89,8 @@ const publicLookup: LookupFunction = (hostname, options, callback) => {
 
 type SimpleInit = { method?: string; headers?: Record<string, string>; body?: string };
 
-function publicFetch(raw: string, init: SimpleInit = {}): Promise<Response> {
+/** Fetch para URL escolhida pela empresa: IP público checado na conexão, sem redirect, 30 s. */
+export function publicFetch(raw: string, init: SimpleInit = {}): Promise<Response> {
   return new Promise((resolve, reject) => {
     const { url } = parseExternal(raw);
     const client = url.protocol === "https:" ? https : http;
