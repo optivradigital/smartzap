@@ -12,6 +12,33 @@ import { requireManager } from '@/lib/role-guard'
 import { getCurrentUser } from '@/lib/clerk-auth'
 import type { ProviderConfig } from '@/lib/whatsapp-provider/types'
 
+/**
+ * true/false = a instância existe/não existe na Evolution compartilhada; null = não deu para saber.
+ * O dono é global por NOME (findOrgByEvolutionInstance ignora a URL), por isso vale para qualquer URL.
+ * Usa o mesmo contrato que o app já usa para criar a instância (connectionState → 404 = não existe).
+ */
+async function sharedEvolutionInstanceExists(instance: string): Promise<boolean | null> {
+  const base = process.env.EVOLUTION_API_URL?.replace(/\/+$/, '')
+  // Sem Evolution compartilhada neste ambiente não há instância alheia para tomar
+  if (!base || !process.env.EVOLUTION_API_KEY) return false
+  try {
+    const res = await fetch(`${base}/instance/connectionState/${encodeURIComponent(instance)}`, {
+      headers: { apikey: process.env.EVOLUTION_API_KEY },
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (res.status === 404) return false
+    return res.ok ? true : null
+  } catch {
+    return null
+  }
+}
+
+const STRING_FIELDS = [
+  'type', 'phoneNumberId', 'businessAccountId', 'accessToken', 'evolutionUrl', 'evolutionApiKey',
+  'evolutionInstance', 'gptmakerAgentId', 'gptmakerJwtToken', 'gptmakerChannelId', 'chatwootUrl',
+  'chatwootAccountId', 'chatwootApiToken', 'chatwootInboxId',
+] as const
+
 export async function GET() {
   const { error } = await requireManager()
   if (error) return error
@@ -82,6 +109,13 @@ export async function POST(req: NextRequest) {
 
   const body: ProviderConfig & { tokenSaved?: boolean; evolutionKeySaved?: boolean } = await req.json()
 
+  // Campos que viram chave de posse, URL ou comparação (===) precisam ser string: um array passaria
+  // na regex do nome da instância e furaria as comparações
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      STRING_FIELDS.some(f => body[f] !== undefined && typeof body[f] !== 'string')) {
+    return NextResponse.json({ error: 'Corpo inválido: os campos de texto devem ser string.' }, { status: 400 })
+  }
+
   if (!body.type || !['meta', 'evolution'].includes(body.type)) {
     return NextResponse.json({ error: 'type deve ser meta ou evolution' }, { status: 400 })
   }
@@ -111,6 +145,28 @@ export async function POST(req: NextRequest) {
     if (!isSharedEvolutionUrl(body.evolutionUrl) && !(await isPublicUrl(body.evolutionUrl))) {
       return NextResponse.json({ error: 'URL da Evolution inválida: use um endereço http(s) público (endereços internos não são aceitos).' }, { status: 400 })
     }
+    // Instância que já existe na Evolution compartilhada e não é desta org (ex.: usada só pelo Make)
+    // seria tomada por ela — com qualquer URL ou chave: o dono é registrado pelo nome e a org passa a
+    // receber os eventos. Instância nova continua livre (é criada no QR); vincular existente é do super admin.
+    if (!guardUser.isSuperAdmin) {
+      const current = await loadProviderConfig(orgId)
+      const isOwn = current?.type === 'evolution' && current.evolutionInstance === body.evolutionInstance
+      if (!isOwn) {
+        const exists = await sharedEvolutionInstanceExists(body.evolutionInstance)
+        if (exists !== false) {
+          return NextResponse.json({
+            error: exists
+              ? 'Essa instância já existe no servidor e não está vinculada a esta empresa. Escolha outro nome ou peça ao super admin para vinculá-la (inclusive para reconectar um número que foi desconectado ou trocado de instância).'
+              : 'Não foi possível verificar a instância na Evolution. Tente de novo em instantes.',
+          }, { status: exists ? 409 : 503 })
+        }
+      }
+    }
+  }
+
+  // Chatwoot é chamado pelo servidor (chatwoot-bot): só endereço público, como a Evolution própria
+  if (body.chatwootUrl && !(await isPublicUrl(body.chatwootUrl))) {
+    return NextResponse.json({ error: 'URL do Chatwoot inválida: use um endereço http(s) público (endereços internos não são aceitos).' }, { status: 400 })
   }
 
   if (body.type === 'meta') {

@@ -5,7 +5,10 @@ import { POST } from '@/app/api/webhook/clerk/route'
 const m = vi.hoisted(() => ({
   linked: null as { id: string } | null,
   existing: null as { id: string } | null,
+  lookupError: null as { message: string } | null,
+  insertError: {} as Record<string, { message: string; code?: string }>,
   insert: vi.fn(),
+  remove: vi.fn(),
   update: vi.fn(),
   is: vi.fn(),
 }))
@@ -24,16 +27,23 @@ vi.mock('@/lib/supabase', () => ({
     from: (table: string) => ({
       select: () => ({
         eq: (column: string) => {
-          const result = async () => ({ data: column === 'clerk_user_id' ? m.linked : m.existing })
+          const result = async () => ({ data: column === 'clerk_user_id' ? m.linked : m.existing, error: m.lookupError })
           return { single: result, maybeSingle: result }
         },
       }),
       insert: (row: unknown) => {
         m.insert(table, row)
-        return Object.assign(Promise.resolve({ error: null }), {
-          select: () => ({ single: async () => ({ data: { id: 'org_db' } }) }),
+        const error = m.insertError[table] ?? null
+        return Object.assign(Promise.resolve({ error }), {
+          select: () => ({ single: async () => ({ data: error ? null : { id: 'org_db' }, error }) }),
         })
       },
+      delete: () => ({
+        eq: async (...filter: unknown[]) => {
+          m.remove(table, ...filter)
+          return { error: null }
+        },
+      }),
       update: (row: unknown) => ({
         eq: (...filter: unknown[]) => {
           m.update(table, row, ...filter)
@@ -81,6 +91,35 @@ describe('webhook Clerk: user.created', () => {
     vi.stubEnv('CLERK_WEBHOOK_SECRET', 'whsec_teste')
     m.linked = null
     m.existing = null
+    m.lookupError = null
+    m.insertError = {}
+  })
+
+  it('falha ao gravar o usuário responde 500 (reenvio) e desfaz a empresa criada', async () => {
+    m.insertError = { smartzap_users: { message: 'falhou' } }
+    expect((await userCreated()).status).toBe(500)
+    expect(insertedTables()).toEqual(['organizations', 'smartzap_users'])
+    expect(m.remove).toHaveBeenCalledWith('organizations', 'id', 'org_db')
+  })
+
+  it('e-mail/clerk_user_id duplicado no meio do caminho: 200 sem empresa órfã, liga a linha existente', async () => {
+    m.insertError = { smartzap_users: { message: 'duplicate key', code: '23505' } }
+    expect((await userCreated()).status).toBe(200)
+    expect(m.remove).toHaveBeenCalledWith('organizations', 'id', 'org_db')
+    expect(m.update).toHaveBeenCalledWith('smartzap_users', { clerk_user_id: 'user_123456' }, 'email', 'ana@exemplo.com')
+    expect(m.is).toHaveBeenCalledWith('clerk_user_id', null)
+  })
+
+  it('falha ao criar a empresa responde 500 e não cria usuário sem empresa', async () => {
+    m.insertError = { organizations: { message: 'falhou' } }
+    expect((await userCreated()).status).toBe(500)
+    expect(insertedTables()).toEqual(['organizations'])
+  })
+
+  it('erro na consulta responde 500 sem criar nada', async () => {
+    m.lookupError = { message: 'timeout' }
+    expect((await userCreated()).status).toBe(500)
+    expect(m.insert).not.toHaveBeenCalled()
   })
 
   it('cadastro normal cria empresa em trial e usuário manager', async () => {

@@ -68,6 +68,9 @@ const getEvoAuth = (i: string) => {
 describe('POST /api/whatsapp/provider', async () => {
   const { POST } = await import('@/app/api/whatsapp/provider/route')
   const base = { type: 'evolution', evolutionInstance: 'inst_a' }
+  const instanceState = (status: number) => fetchMock.mockImplementation(async (url: unknown) =>
+    new Response('{}', { status: String(url).includes('/instance/connectionState/') ? status : 200 }))
+  beforeEach(() => { instanceState(404) }) // instância ainda não existe na Evolution compartilhada
 
   it('C2: recusa URL externa sem chave própria', async () => {
     const res = await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'https://atacante.example' }))
@@ -108,6 +111,73 @@ describe('POST /api/whatsapp/provider', async () => {
     currentUser = { organizationId: 'org_a', role: 'manager', isSuperAdmin: true }
     const res = await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo', gptmakerAgentId: 'agente-x' }))
     expect(res.status).toBe(200)
+  })
+
+  it('instância já existente na Evolution compartilhada e sem dono: só o super admin vincula', async () => {
+    instanceState(200)
+    const res = await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo' }))
+    expect(res.status).toBe(409)
+    expect(store.has(cfgKey('org_a'))).toBe(false)
+    expect(String(fetchMock.mock.calls[0][0])).toBe('http://evo/instance/connectionState/inst_a')
+
+    currentUser = { organizationId: 'org_a', role: 'manager', isSuperAdmin: true }
+    expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo' }))).status).toBe(200)
+  })
+
+  it('a org regrava a própria instância; chave na Evolution compartilhada não pula a checagem', async () => {
+    instanceState(200)
+    setCfg('org_a', { ...base, evolutionUrl: 'http://evo' })
+    expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo' }))).status).toBe(200)
+    setCfg('org_a', { type: 'meta', evolutionInstance: 'inst_a' }) // config Meta com instância antiga não conta
+    expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo' }))).status).toBe(409)
+    // chave inventada na Evolution compartilhada não pula a checagem (pública ou interna)
+    for (const evolutionUrl of ['http://evo', 'https://evolution.optivra.digital']) {
+      const res = await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl, evolutionApiKey: 'inventada' }))
+      expect(res.status, evolutionUrl).toBe(409)
+      expect((await res.json()).error).toMatch(/super admin/)
+    }
+    expect(getCfg('org_a').type).toBe('meta')
+    // o dono é global por nome: servidor próprio ou variação da URL compartilhada também não toma o nome
+    for (const evolutionUrl of ['https://evo.cliente.example', 'http://evo/', 'https://EVOLUTION.optivra.digital/']) {
+      expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl, evolutionApiKey: 'propria' }))).status, evolutionUrl).toBe(409)
+    }
+    expect(getCfg('org_a').type).toBe('meta')
+    // nome livre no servidor compartilhado: servidor próprio com chave própria salva
+    instanceState(404)
+    expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'https://evo.cliente.example', evolutionApiKey: 'propria' }))).status).toBe(200)
+    expect(String(fetchMock.mock.calls.at(-1)?.[0])).toBe('http://evo/instance/connectionState/inst_a')
+  })
+
+  it('sem Evolution compartilhada no ambiente não há o que checar (não responde 503)', async () => {
+    instanceState(200)
+    delete process.env.EVOLUTION_API_URL
+    delete process.env.EVOLUTION_API_KEY
+    expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'https://evo.cliente.example', evolutionApiKey: 'propria' }))).status).toBe(200)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('recusa campos de posse/URL que não sejam string (array furaria a regex e o ===)', async () => {
+    setCfg('org_b', { type: 'evolution', evolutionUrl: 'http://evo', evolutionInstance: 'inst_b' })
+    for (const extra of [{ evolutionInstance: ['inst_b'] }, { evolutionUrl: ['http://evo'] }, { evolutionApiKey: { a: 1 } },
+      { chatwootUrl: ['https://cw.example'] }, { gptmakerAgentId: ['x'] }, { type: ['evolution'] }]) {
+      expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo', ...extra }))).status, JSON.stringify(extra)).toBe(400)
+    }
+    for (const body of [null, ['x'], 'x']) expect((await POST(req('/api/whatsapp/provider', JSON.stringify(body)))).status).toBe(400)
+    expect(store.has(cfgKey('org_a'))).toBe(false)
+  })
+
+  it('Evolution fora do ar na checagem: 503, não salva', async () => {
+    instanceState(500)
+    expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo' }))).status).toBe(503)
+    expect(store.has(cfgKey('org_a'))).toBe(false)
+  })
+
+  it('SSRF: recusa URL interna do Chatwoot', async () => {
+    for (const chatwootUrl of ['http://169.254.169.254', 'http://127.0.0.1:3002', 'http://10.0.0.5', 'file:///etc/passwd']) {
+      expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo', chatwootUrl }))).status, chatwootUrl).toBe(400)
+    }
+    expect(store.has(cfgKey('org_a'))).toBe(false)
+    expect((await POST(req('/api/whatsapp/provider', { ...base, evolutionUrl: 'http://evo', chatwootUrl: 'https://cw.example' }))).status).toBe(200)
   })
 
   it('preserva segredos e campos só-servidor ao salvar pela UI', async () => {
