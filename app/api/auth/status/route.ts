@@ -29,7 +29,7 @@ export async function GET() {
     const clerkUser = await currentUser()
     const email = clerkUser?.emailAddresses?.[0]?.emailAddress ?? ''
 
-    // Mesma regra do getCurrentUser (Clerk compartilhado com o ExeQ)
+    // Mesma regra do getCurrentUser
     const dbUser = clerkUser ? await findSmartZapUserRow(clerkUser) : null
 
     const user = dbUser

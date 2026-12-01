@@ -99,14 +99,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Erro ao criar usuário' }, { status: 500 })
   }
 
-  // Convite do Clerk em vez de criar a conta com senha: só o dono do e-mail ativa o acesso. O Clerk
-  // é compartilhado com o ExeQ, e uma conta criada aqui com senha conhecida valeria lá também.
+  // Convite do Clerk em vez de criar a conta com senha: só o dono do e-mail ativa o acesso.
   // A linha fica sem clerk_user_id; o webhook user.created (ou o 1º login) faz a ligação.
   const EMAIL_TAKEN = 'Este e-mail já tem conta no sistema de login. Não é possível cadastrá-lo por aqui.'
   try {
     const client = await clerkClient()
     const inviteEmail = email.toLowerCase().trim()
-    // Clerk compartilhado com o ExeQ: e-mail que já tem conta lá não vira usuário do SmartZap por aqui
+    // E-mail que já tem conta no Clerk não vira usuário do SmartZap por aqui
     const existing = await client.users.getUserList({ emailAddress: [inviteEmail], limit: 1 })
     if (existing.data.length > 0) throw new Error(EMAIL_TAKEN)
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3002'
